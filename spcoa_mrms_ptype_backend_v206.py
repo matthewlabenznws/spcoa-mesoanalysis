@@ -1,32 +1,15 @@
 #!/usr/bin/env python3
-"""V206: Observed MRMS reflectivity, colored by MRMS + HRRR precipitation type.
-
-The result is an original PolarWx-style (NOT PolarWx-identical) 4-category
-intensity map with a transparent geographic background, uploaded to the same
-public S3 tree used by SPCOA.  Actual precipitation is MRMS-observed; p-type
-is an analysis-guidance blend, not an observed sleet/freezing-rain detection.
-
-No NOAA or HRRR feed is accessed in --demo mode. The small live PNG is overwritten on successful runs. The metadata pointer is
-published last. Valid-time checks
-reject stale MRMS/model inputs so old images cannot be mislabeled live.
-
-Dependencies: numpy, rasterio[GDAL GRIB driver], Pillow, requests, boto3,
-              herbie-data (only for real HRRR runs).
-
-  python spcoa_mrms_ptype_backend_v206.py --demo --output /tmp/demo.png
-  python spcoa_mrms_ptype_backend_v206.py --no-upload --output /tmp/latest.png
-  python spcoa_mrms_ptype_backend_v206.py
-
-S3 files written:
-  s3://spcoa-mesoanalysis/spcoa/mrms_ptype/latest.png
-  s3://spcoa-mesoanalysis/spcoa/mrms_ptype/latest.json
-The manifest is uploaded LAST. The viewer appends the validated timestamp as a
-query parameter to prevent browser caching without keeping an unbounded archive.
+"""V209: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
+Uses the nearest available 15-minute HRRR valid time (max difference 30 min),
+newest cycle first for equally close times. No MRMS PrecipFlag classification.
+Model-unclassified observed echoes are gray, never assumed rain or hidden.
+Keeps the V206 workflow filename, S3 keys, and v1 manifest interface.
 """
 from __future__ import annotations
 
 import argparse
 from datetime import datetime, timedelta, timezone
+from math import ceil
 import gzip
 from io import BytesIO
 import json
@@ -48,10 +31,7 @@ import requests
 
 UTC = timezone.utc
 BASE = "https://mrms.ncep.noaa.gov/2D/"
-MRMS_NAMES = {
-    "refl": "ReflectivityAtLowestAltitude",
-    "ptype": "PrecipFlag",
-}
+MRMS_PRODUCT = "MergedReflectivityQCComposite"
 HRRR_TYPES = {"CRAIN": 1, "CSNOW": 2, "CICEP": 3, "CFRZR": 4}
 PTYPE_NAMES = {0: "Unclassified", 1: "Rain", 2: "Snow", 3: "Ice pellets", 4: "Freezing rain"}
 # Each row is [dBZ, R, G, B]. Stops approximate the USER-SUPPLIED screenshot.
@@ -87,17 +67,11 @@ def list_mrms(product: str) -> list[tuple[datetime, str]]:
     return sorted(((timestamp_from_filename(name), urljoin(url, name)) for name in names), reverse=True)
 
 
-def discover_paired_mrms(now: datetime, max_age_min: int = 30) -> tuple:
-    reflectivity = list_mrms(MRMS_NAMES["refl"])
-    classifications = list_mrms(MRMS_NAMES["ptype"])
-    for refl_time, refl_url in reflectivity:
-        age = (now - refl_time).total_seconds() / 60
-        if age < -5 or age > max_age_min:
-            continue
-        nearest = min(classifications, key=lambda v: abs((v[0] - refl_time).total_seconds()))
-        if abs((nearest[0] - refl_time).total_seconds()) <= 240:
-            return (refl_time, refl_url, nearest[0], nearest[1])
-    raise RuntimeError(f"No paired MRMS reflectivity/PrecipFlag within {max_age_min} min; not publishing stale data")
+def discover_mrms(now: datetime, max_age_min: int = 30):
+    for stamp, url in list_mrms(MRMS_PRODUCT):
+        if -5 <= (now - stamp).total_seconds() / 60 <= max_age_min:
+            return stamp, url
+    raise RuntimeError("No fresh MRMS composite reflectivity; not publishing stale data")
 
 
 def download_grib(url: str, destination: Path) -> Path:
@@ -112,32 +86,72 @@ def download_grib(url: str, destination: Path) -> Path:
     return destination
 
 
-def hrrr_f00_flags(now: datetime, folder: Path) -> tuple[Path, datetime]:
-    from herbie import Herbie  # deferred; demo mode never downloads model fields
+def hrrr_candidates(scan: datetime, now: datetime):
+    """Rank by valid-time error, then most recent available initialization."""
+    floor = scan.replace(minute=(scan.minute // 15) * 15, second=0, microsecond=0)
+    times = [floor + timedelta(minutes=15 * i) for i in range(-2, 4)]
+    times = sorted((t for t in times if abs((t-scan).total_seconds()) <= 1800),
+                   key=lambda t: (abs((t-scan).total_seconds()), t))
+    latest = now.replace(minute=0, second=0, microsecond=0)
+    for valid in times:
+        for lag in range(5):
+            init = latest - timedelta(hours=lag)
+            minutes = int((valid-init).total_seconds() / 60)
+            if not 0 <= minutes <= 300:
+                continue
+            yield init, valid, minutes
+
+
+def hrrr_search(minutes: int):
+    if minutes == 0:
+        label = "anl|analysis"
+    elif minutes % 60 == 0:
+        label = rf"{minutes} min fcst|{minutes//60} hour fcst"
+    else:
+        label = rf"{minutes} min fcst"
+    return rf":(?:CSNOW|CICEP|CFRZR|CRAIN):surface:(?:{label})(?=:|$)"
+
+
+def hrrr_matched_flags(scan: datetime, now: datetime, folder: Path):
+    from herbie import Herbie
     errors = []
-    # The most recent HRRR F00 may not yet be public. Require a recent complete run.
-    hour = now.replace(minute=0, second=0, microsecond=0)
-    search = r":(?:CSNOW|CICEP|CFRZR|CRAIN):surface:"
-    for lag in range(0, 5):
-        dt = hour - timedelta(hours=lag)
+    unavailable = set()
+    for init, valid, minutes in hrrr_candidates(scan, now):
+        # A subhourly F02 file contains minutes 75, 90, 105, 120.
+        product = "sfc" if minutes == 0 else "subh"
+        fxx = ceil(minutes / 60)
+        key = (init, product, fxx)
+        if key in unavailable:
+            continue
         try:
-            # Herbie compares its input with timezone-naive UTC timestamps.
-            # Strip tzinfo only after converting to UTC; keep dt aware for metadata.
-            herbie_dt = dt.astimezone(UTC).replace(tzinfo=None)
-            h = Herbie(herbie_dt, model="hrrr", product="sfc", fxx=0,
-                       priority=["aws", "google"], save_dir=folder, verbose=False)
+            h = Herbie(init.astimezone(UTC).replace(tzinfo=None), model="hrrr",
+                       product=product, fxx=fxx, priority=["aws", "google"],
+                       save_dir=folder, verbose=False)
+            if not h.grib or not h.idx:
+                unavailable.add(key)
+                raise RuntimeError("GRIB or index not available")
+            search = hrrr_search(minutes)
             result = h.download(searchString=search, overwrite=False)
             if result is None or not Path(result).is_file():
-                raise RuntimeError("Herbie returned no categorical surface GRIB")
+                raise RuntimeError("No matching HRRR subset")
             with rasterio.open(result) as check:
-                elements = {str(check.tags(i).get("GRIB_ELEMENT", "")).upper()
-                            for i in range(1, check.count + 1)}
-                if not all(key in elements for key in HRRR_TYPES):
-                    raise ValueError(f"Missing HRRR ptype messages; found {sorted(elements)}")
-            return Path(result), dt
+                elements = []
+                for i in range(1, check.count+1):
+                    tags = check.tags(i)
+                    elements.append(str(tags.get("GRIB_ELEMENT", "")).upper())
+                    # GDAL versions use either an integer or 'epoch sec UTC'.
+                    raw = str(tags.get("GRIB_VALID_TIME", ""))
+                    match = re.match(r"^\s*(\d+)(?:\s|$)", raw)
+                    if not match or int(match.group(1)) != int(valid.timestamp()):
+                        raise RuntimeError(f"Unexpected GRIB valid time {raw!r}; expected {valid.isoformat()}")
+                if sorted(elements) != sorted(HRRR_TYPES):
+                    raise RuntimeError(f"Expected exactly four HRRR ptype bands; got {elements}")
+            return Path(result), init, valid, minutes
         except Exception as error:
-            errors.append(f"{dt.isoformat()}: {str(error)[:200]}")
-    raise RuntimeError("No recent HRRR F00 categorical precipitation type available: " + "; ".join(errors))
+            msg = f"{init.isoformat()} F{minutes:03d}min: {str(error)[:180]}"
+            errors.append(msg)
+            print("HRRR candidate unavailable:", msg, flush=True)
+    raise RuntimeError("No HRRR ptype within 30 minutes of observed radar: " + "; ".join(errors))
 
 
 def output_grid(bounds: tuple[float, float, float, float], width: int):
@@ -190,27 +204,42 @@ def load_hrrr_flags(path: Path, transform, width: int, height: int) -> dict[str,
     return flags
 
 
-def classify(refl: np.ndarray, flag: np.ndarray, hrrr: dict[str, np.ndarray]) -> np.ndarray:
-    """Type map: 0 unknown, 1 rain, 2 snow, 3 ice pellets, 4 freezing rain.
+def echo_mask(refl):
+    return np.isfinite(refl) & (refl >= 5) & (refl <= 85)
 
-    MRMS PrecipFlag supplies the observed rain/snow classification. HRRR F00
-    supplies sleet/freezing-rain *guidance*, which MRMS doesn't diagnose.
-    A deterministic priority chooses one color where model flags overlap.
-    """
-    if refl.shape != flag.shape or any(v.shape != refl.shape for v in hrrr.values()):
-        raise ValueError("MRMS and HRRR arrays not on same target grid")
+
+def classify(refl: np.ndarray, hrrr: dict[str, np.ndarray]) -> np.ndarray:
+    """Only HRRR determines ptype. Unknown stays gray; no radar echo stays transparent."""
+    if set(hrrr) != set(HRRR_TYPES) or any(v.shape != refl.shape for v in hrrr.values()):
+        raise ValueError("Incomplete HRRR flags or mismatched target grid")
     out = np.zeros(refl.shape, dtype=np.uint8)
-    valid_echo = np.isfinite(refl) & (refl >= 5) & (refl <= 85)
-    valid_mrms_flag = np.isin(flag, [1, 3, 6, 7, 10, 91, 96])
-    out[valid_echo & valid_mrms_flag] = 1
-    out[valid_echo & (flag == 3)] = 2
-    # Model ptype categories are only used *where observed MRMS echoes exist*.
-    # Snow can also be introduced by the model when MRMS flagged rain, although
-    # observed MRMS snow classification is preferred for the ordinary split.
-    out[valid_echo & (hrrr["CSNOW"] >= 0.5) & (out == 1)] = 2
-    out[valid_echo & (hrrr["CICEP"] >= 0.5)] = 3
-    out[valid_echo & (hrrr["CFRZR"] >= 0.5)] = 4
+    echo = echo_mask(refl)
+    # Explicit display priority for overlapping flags; not a physical mixed-phase diagnosis.
+    for key, category in HRRR_TYPES.items():
+        v = hrrr[key]
+        out[echo & np.isfinite(v) & (v >= 0.5) & (v <= 1.01)] = category
     return out
+
+
+def report_ptype_diagnostics(refl, flags, types, transform, refl_time, init, valid):
+    from rasterio.warp import transform as project
+    from rasterio.transform import rowcol
+    echo = echo_mask(refl)
+    print("\n=== MRMS PTYPE SOURCE DIAGNOSTICS ===", flush=True)
+    print(f"MRMS {refl_time.isoformat()} | HRRR init {init.isoformat()} valid {valid.isoformat()} | offset {(valid-refl_time).total_seconds()/60:+.1f} min")
+    print("Echo pixels:", int(echo.sum()))
+    for k,v in flags.items():
+        vals, counts = np.unique(v[echo & np.isfinite(v)], return_counts=True)
+        print(f"{k}: values", {str(float(a)):int(n) for a,n in zip(vals,counts)} if len(vals)<=20 else f"{len(vals)} unique values")
+    counts = {PTYPE_NAMES[k]:int((echo & (types==k)).sum()) for k in PTYPE_NAMES}
+    print("Output echo pixels:", counts)
+    print("Unclassified echoes (%):", round(100*counts["Unclassified"]/max(1,int(echo.sum())),1))
+    points = {"Alliance":(-102.87,42.10),"Hyannis":(-101.76,42.00),"Mullen":(-101.04,42.04),"Thedford":(-100.58,41.98),"North Platte":(-100.76,41.14),"Broken Bow":(-99.64,41.40)}
+    for name,(lon,lat) in points.items():
+        x,y=project("EPSG:4326","EPSG:3857",[lon],[lat]); r,c=rowcol(transform,x[0],y[0])
+        if 0<=r<refl.shape[0] and 0<=c<refl.shape[1]:
+            print(f"{name}: dBZ={refl[r,c]:.1f}; " + ", ".join(f"{k}={v[r,c]:.1f}" for k,v in flags.items()) + f"; output={PTYPE_NAMES[int(types[r,c])] if echo[r,c] else 'no echo'}")
+    print("=== END DIAGNOSTICS ===\n", flush=True)
 
 
 def colorize(refl: np.ndarray, classes: np.ndarray) -> Image.Image:
@@ -286,20 +315,19 @@ def main():
     transform, width, height = output_grid(bbox, args.width)
     with tempfile.TemporaryDirectory(prefix="spcoa_mrms_") as temp:
         temp = Path(temp)
-        refl_time, refl_url, ptype_time, ptype_url = discover_paired_mrms(now)
-        print("MRMS reflectivity", refl_time.isoformat(), flush=True)
-        print("MRMS classification", ptype_time.isoformat(), flush=True)
+        refl_time, refl_url = discover_mrms(now)
+        print("MRMS QC composite reflectivity", refl_time.isoformat(), flush=True)
         refl = load_mrms_data(download_grib(refl_url, temp / "reflectivity.grib2"), transform, width, height)
-        pflag = load_mrms_data(download_grib(ptype_url, temp / "precipflag.grib2"), transform, width, height)
-        hrrr_path, hrrr_time = hrrr_f00_flags(now, temp)
-        print("HRRR F00", hrrr_time.isoformat(), flush=True)
+        hrrr_path, hrrr_init, hrrr_time, lead_minutes = hrrr_matched_flags(refl_time, now, temp)
+        print(f"HRRR init {hrrr_init.isoformat()} valid {hrrr_time.isoformat()} lead {lead_minutes} min", flush=True)
         flags = load_hrrr_flags(hrrr_path, transform, width, height)
-        types = classify(refl, pflag, flags)
+        types = classify(refl, flags)
+        report_ptype_diagnostics(refl, flags, types, transform, refl_time, hrrr_init, hrrr_time)
         image = colorize(refl, types)
         if image.size != (width, height):
             raise RuntimeError("Image dimensions do not match georeferencing")
         filename = refl_time.strftime("%Y%m%dT%H%M%SZ") + ".png"
-        image_path = args.output or temp / filename
+        image_path = args.output or (Path(filename) if args.no_upload else temp / filename)
         image_path.parent.mkdir(parents=True, exist_ok=True)
         image.save(image_path, optimize=True)
         key = "mrms_ptype/latest.png"
@@ -308,13 +336,16 @@ def main():
             "frame_id": refl_time.strftime("%Y%m%dT%H%M%SZ"),
             "bounds": list(bbox), "width": width, "height": height,
             "mrms_valid_utc": refl_time.isoformat().replace("+00:00", "Z"),
-            "mrms_flag_valid_utc": ptype_time.isoformat().replace("+00:00", "Z"),
+            "backend_version": "V209",
+            "hrrr_init_utc": hrrr_init.isoformat().replace("+00:00", "Z"),
+            "hrrr_lead_minutes": lead_minutes,
+            "hrrr_offset_minutes": (hrrr_time-refl_time).total_seconds()/60,
             "hrrr_valid_utc": hrrr_time.isoformat().replace("+00:00", "Z"),
-            "mrms_source": "NOAA MRMS ReflectivityAtLowestAltitude (0.5 km), PrecipFlag",
-            "ptype_source": "MRMS rain/snow + HRRR F00 CRAIN/CSNOW/CICEP/CFRZR guidance",
-            "note": "Experimental ptype analysis; ice pellets/freezing rain model-guided, not radar-observed",
+            "mrms_source": "NOAA MRMS MergedReflectivityQCComposite",
+            "ptype_source": "Time-matched HRRR CRAIN/CSNOW/CICEP/CFRZR categorical guidance only",
+            "note": "All precipitation types are HRRR model guidance; unclassified echoes gray; observed composite reflectivity intensity",
             "units": "dBZ", "reflectivity_threshold_dbz": 5,
-            "counts_by_type": {PTYPE_NAMES[k]: int((types == k).sum()) for k in range(5)},
+            "counts_by_type": {PTYPE_NAMES[k]: int((echo_mask(refl) & (types == k)).sum()) for k in range(5)},
             "generated_utc": now.isoformat().replace("+00:00", "Z"),
         }
         if args.no_upload:
