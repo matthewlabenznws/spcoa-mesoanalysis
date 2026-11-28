@@ -121,7 +121,10 @@ def hrrr_f00_flags(now: datetime, folder: Path) -> tuple[Path, datetime]:
     for lag in range(0, 5):
         dt = hour - timedelta(hours=lag)
         try:
-            h = Herbie(dt, model="hrrr", product="sfc", fxx=0,
+            # Herbie compares its input with timezone-naive UTC timestamps.
+            # Strip tzinfo only after converting to UTC; keep dt aware for metadata.
+            herbie_dt = dt.astimezone(UTC).replace(tzinfo=None)
+            h = Herbie(herbie_dt, model="hrrr", product="sfc", fxx=0,
                        priority=["aws", "google"], save_dir=folder, verbose=False)
             result = h.download(searchString=search, overwrite=False)
             if result is None or not Path(result).is_file():
