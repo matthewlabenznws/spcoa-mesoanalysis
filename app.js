@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V207"; // Direct georeferenced MRMS four-type canvas; V206 backend compatible
+const SPCOA_VIEWER_BUILD = "V209"; // Direct georeferenced MRMS four-type canvas; V206 backend compatible
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2778,7 +2778,7 @@ function spcoaInstallRadarControls() {
     const polarModeNote=document.createElement("div");
     polarModeNote.id="spcoa-polar-mode-note";
     polarModeNote.style.cssText="display:none;color:#b9d6e6;font-size:10px;line-height:1.5;padding:7px;border:1px solid #47647a;border-radius:4px;";
-    polarModeNote.textContent="Intensity-colored MRMS reflectivity. Rain/snow: MRMS + HRRR; ice pellets/freezing rain: HRRR model guidance. Requires separate V206 processing workflow to publish the georeferenced PNG to S3. No live image until published. Animation/MP4 not yet supported.";
+    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance, not direct surface observations. Requires V209 backend; animation/MP4 not yet supported.";
     panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,mrmsOptions,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
         opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
@@ -11571,7 +11571,7 @@ function spcoaRadarValidLabel(p,site,singleReady){
     }
     if(p.mode==="mrms_polar")return spcoaPolarManifest && spcoaPolarSourceReady()
         ? "Radar valid: "+spcoaPolarFormatTime(spcoaPolarManifest.mrms_valid_utc)+
-          " (MRMS; HRRR F00 "+spcoaPolarFormatTime(spcoaPolarManifest.hrrr_valid_utc)+")"
+          " (MRMS; HRRR valid "+spcoaPolarFormatTime(spcoaPolarManifest.hrrr_valid_utc)+")"
         : "Radar: MRMS 4-type " + (spcoaPolarError || "loading image...");
     if(p.mode==="mrms")return "Radar: NOAA MRMS live · exact reflectivity and type image times unverified";
     if(p.mode!=="mosaic"){
@@ -12108,11 +12108,11 @@ function spcoaPolarRemoveLayer(){
     if(legend)legend.style.display="none";
 }
 function spcoaPolarValidManifest(payload){
-    if(!payload || payload.schema!=="spcoa-mrms-ptype-v1" ||
+    if(!payload || payload.backend_version!=="V209" || payload.schema!=="spcoa-mrms-ptype-v1" ||
         typeof payload.image_path!=="string" ||
         payload.image_path!=="mrms_ptype/latest.png" ||
         !/^\d{8}T\d{6}Z$/.test(payload.frame_id))
-        throw new Error("MRMS ptype metadata missing or incompatible; deploy V206 backend first");
+        throw new Error("MRMS ptype metadata missing or incompatible; deploy V209 backend first");
     const b=payload.bounds;
     if(!Array.isArray(b)||b.length!==4||b.some(v=>typeof v!=="number"||!Number.isFinite(v))||
         !(b[0]<b[2] && b[1]<b[3]) || b[0]<-180 || b[2]>180 || b[1]<-85 || b[3]>85)
@@ -12123,7 +12123,7 @@ function spcoaPolarValidManifest(payload){
     const age=Date.now()-mrms.getTime();
     if(age>45*60000 || age< -5*60000)
         throw new Error("Latest MRMS frame is stale ("+Math.round(age/60000)+" min); avoiding stale display");
-    if(Math.abs(mrms.getTime()-model.getTime())>5*60*60000)
+    if(Math.abs(mrms.getTime()-model.getTime())>30*60000)
         throw new Error("HRRR model is too old for this MRMS precipitation-type frame");
     return payload;
 }
@@ -12146,7 +12146,7 @@ async function spcoaPolarPoll(){
             if(!response.ok)throw new Error("HTTP "+response.status+" for latest.json");
             const candidate=spcoaPolarValidManifest(await response.json());
             if(!active())return;
-            const frameKey=candidate.image_path+"?v="+candidate.frame_id;
+            const frameKey=candidate.image_path+"?v="+candidate.frame_id+"&g="+encodeURIComponent(candidate.generated_utc||"");
             if(frameKey!==spcoaPolarImagePath || !spcoaPolarBitmap){
                 stage="PNG";
                 const imageResponse=await fetch(`${S3_BASE_URL}/${frameKey}`,
@@ -12165,7 +12165,7 @@ async function spcoaPolarPoll(){
             stage="map draw";
             spcoaPolarDraw();
             spcoaPolarShowStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
-                "; precipitation type guidance HRRR F00 "+candidate.hrrr_valid_utc);
+                "; precipitation type guidance HRRR valid "+candidate.hrrr_valid_utc);
         }catch(error){
             if(active()){
                 if(/stale|too old|geographic bounds|incompatible/i.test(error.message)||
@@ -12173,7 +12173,7 @@ async function spcoaPolarPoll(){
                     spcoaPolarDropImage();
                 spcoaPolarError=stage+": "+(error.name==="AbortError"?"request timed out":String(error.message||error));
                 spcoaPolarShowStatus("MRMS "+spcoaPolarError,true);
-                console.warn("SPCOA V207 four-type radar unavailable",stage,error);
+                console.warn("SPCOA V209 four-type radar unavailable",stage,error);
             }
         }finally{clearTimeout(timer);staged?.close?.();}
     })();
@@ -25896,7 +25896,7 @@ function spcoaDrawSatelliteExportAttribution(ctx, outW, mapH, mapY = 0) {
     const credits=[];
     if(spcoaGoesSelected())credits.push(sourceCredit);
     if(spcoaRadarSelected())credits.push(spcoaReadRadarPrefs().mode==="mrms_polar"
-        ? "Radar: NOAA MRMS + HRRR F00 precipitation-type guidance"
+        ? "Radar: NOAA MRMS + time-matched HRRR precipitation-type guidance"
         : spcoaReadRadarPrefs().mode==="mrms"
         ? "Radar: NOAA/NCEP MRMS (BREF.QCD + PCPN.TYP)"
         : ["single","auto"].includes(spcoaReadRadarPrefs().mode) &&
@@ -26083,7 +26083,7 @@ function spcoaConciseObservationFooterItems() {
                 const stamp=spcoaPolarManifest;
                 result.push({text:"MRMS 4-type reflectivity · "+
                     (stamp ? "MRMS valid "+spcoaPolarFormatTime(stamp.mrms_valid_utc)+
-                        " · HRRR F00 "+spcoaPolarFormatTime(stamp.hrrr_valid_utc)
+                        " · HRRR valid "+spcoaPolarFormatTime(stamp.hrrr_valid_utc)
                         : "frame not yet published"), color:null});
                 return result;
             }
