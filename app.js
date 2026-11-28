@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V206"; // PolarWx-style MRMS+HRRR four-type reflectivity mode (requires publishing backend)
+const SPCOA_VIEWER_BUILD = "V207"; // Direct georeferenced MRMS four-type canvas; V206 backend compatible
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2627,9 +2627,10 @@ function spcoaSyncRadarControls() {
     if(opacity && opacity!==document.activeElement)opacity.value=p.opacity;
     if(opacity)opacity.disabled=!p.enabled;
     if(pct)pct.textContent=p.opacity+"%";
-    if(aboveFills){aboveFills.checked=p.aboveFills;aboveFills.disabled=!p.enabled || ["mrms","mrms_polar"].includes(p.mode);}
-    if(mrmsPlacementHint)mrmsPlacementHint.textContent=["mrms","mrms_polar"].includes(p.mode)
-        ? "MRMS beta: MapLibre-native layers below filled fields. Above-fill compositing will be supported in a later step."
+    if(aboveFills){aboveFills.checked=p.mode==="mrms_polar" || p.aboveFills;aboveFills.disabled=!p.enabled || ["mrms","mrms_polar"].includes(p.mode);}
+    if(mrmsPlacementHint)mrmsPlacementHint.textContent=p.mode==="mrms_polar"
+        ? "Four-type MRMS is drawn above filled fields and below contours and geography."
+        : p.mode==="mrms" ? "MRMS beta: MapLibre-native layers below filled fields."
         : "Off: original V161 radar appearance. On: same radar source/colors above SPCOA fills, including playback (slightly more rendering work).";
     if(ptypeSection)ptypeSection.style.display=p.mode==="mrms"?"flex":"none";
     if(polarHint)polarHint.style.display=p.mode==="mrms_polar"?"block":"none";
@@ -2780,7 +2781,7 @@ function spcoaInstallRadarControls() {
     polarModeNote.textContent="Intensity-colored MRMS reflectivity. Rain/snow: MRMS + HRRR; ice pellets/freezing rain: HRRR model guidance. Requires separate V206 processing workflow to publish the georeferenced PNG to S3. No live image until published. Animation/MP4 not yet supported.";
     panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,mrmsOptions,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
-        opacity:opacity.value,aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
+        opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
         ptypeOpacity:mrmsOpacity.value});
     toggle.addEventListener("change",changed);
     mode.addEventListener("change",changed);
@@ -4835,6 +4836,7 @@ if (!__MP_CHILD) {
             hostBuild:SPCOA_VIEWER_BUILD,
             childState:(()=>{try{return childDoc()?.defaultView?.__spcoaRadarAutoState?.()||null;}
                 catch(e){return {error:String(e.message||e)};}})(),
+            mrmsState:(()=>{try{return childDoc()?.defaultView?.__SPCOA_MRMS_PTYPE_STATE?.()||null;}catch(e){return {error:String(e.message||e)};}})(),
             receivedState:spcoaHostRadarSnapshots.get(activePanel)||null,
             lastCamera:spcoaHostRadarCameras.get(activePanel)||null,
             sidebarSite:document.getElementById("spcoa-radar-site")?.value||null
@@ -11570,7 +11572,7 @@ function spcoaRadarValidLabel(p,site,singleReady){
     if(p.mode==="mrms_polar")return spcoaPolarManifest && spcoaPolarSourceReady()
         ? "Radar valid: "+spcoaPolarFormatTime(spcoaPolarManifest.mrms_valid_utc)+
           " (MRMS; HRRR F00 "+spcoaPolarFormatTime(spcoaPolarManifest.hrrr_valid_utc)+")"
-        : "Radar: MRMS 4-type image not yet published/loaded (run V206 backend)";
+        : "Radar: MRMS 4-type " + (spcoaPolarError || "loading image...");
     if(p.mode==="mrms")return "Radar: NOAA MRMS live · exact reflectivity and type image times unverified";
     if(p.mode!=="mosaic"){
         const activeMatch=spcoaRadarActiveKey?.match(/^n0b\|(K[A-Z0-9]{3})\|/);
@@ -11978,13 +11980,82 @@ const SPCOA_POLAR_CATEGORIES=[
 ];
 let spcoaPolarManifest=null,spcoaPolarImagePath=null,spcoaPolarLastPoll=0;
 let spcoaPolarInFlight=null,spcoaPolarSerial=0;
+// V207: use a dedicated transparent canvas, rather than a MapLibre image source.
+// Backend pixels are already in Web Mercator. At pitch=0 this affine projection
+// matches the map exactly, including changes in zoom, bearing and viewport size.
+let spcoaPolarBitmap=null,spcoaPolarCanvas=null,spcoaPolarError="",spcoaPolarDrawKey="";
+function spcoaPolarGetCanvas(){
+    if(spcoaPolarCanvas)return spcoaPolarCanvas;
+    const c=document.createElement("canvas");
+    c.id="spcoa-mrms-four-type-canvas";
+    c.setAttribute("aria-hidden","true");
+    Object.assign(c.style,{position:"absolute",inset:"0",width:"100%",height:"100%",
+        pointerEvents:"none",zIndex:"3",background:"transparent",display:"none"});
+    mapWrapper.appendChild(c);
+    spcoaPolarCanvas=c;
+    return c;
+}
+function spcoaPolarDropImage(){
+    spcoaPolarBitmap?.close?.();spcoaPolarBitmap=null;spcoaPolarManifest=null;
+    spcoaPolarImagePath=null;spcoaPolarDrawKey="";
+    if(spcoaPolarCanvas){
+        spcoaPolarCanvas.style.display="none";
+        spcoaPolarCanvas.getContext("2d")?.clearRect(0,0,spcoaPolarCanvas.width,spcoaPolarCanvas.height);
+    }
+}
+function spcoaPolarDraw(force=false){
+    const p=spcoaReadRadarPrefs();
+    if(!p.enabled||p.mode!=="mrms_polar"||!spcoaPolarBitmap||!spcoaPolarManifest){
+        if(spcoaPolarCanvas)spcoaPolarCanvas.style.display="none";
+        return false;
+    }
+    const view=map.getCanvas(),w=view.clientWidth,h=view.clientHeight;
+    if(w<2||h<2)return false;
+    const [west,south,east,north]=spcoaPolarManifest.bounds;
+    const nw=map.project([west,north]),ne=map.project([east,north]),sw=map.project([west,south]);
+    const c=spcoaPolarGetCanvas();
+    const bw=view.width||w,bh=view.height||h;
+    const key=[spcoaPolarImagePath,bw,bh,w,h,nw.x,nw.y,ne.x,ne.y,sw.x,sw.y].join("|");
+    c.style.opacity=String(p.opacity/100);c.style.display="block";
+    if(!force&&key===spcoaPolarDrawKey)return true;
+    if(c.width!==bw)c.width=bw;if(c.height!==bh)c.height=bh;
+    const ctx=c.getContext("2d"),sx=bw/w,sy=bh/h;
+    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,bw,bh);
+    ctx.imageSmoothingEnabled=false;
+    ctx.setTransform((ne.x-nw.x)*sx/spcoaPolarBitmap.width,(ne.y-nw.y)*sy/spcoaPolarBitmap.width,
+        (sw.x-nw.x)*sx/spcoaPolarBitmap.height,(sw.y-nw.y)*sy/spcoaPolarBitmap.height,nw.x*sx,nw.y*sy);
+    ctx.drawImage(spcoaPolarBitmap,0,0);
+    ctx.setTransform(1,0,0,1,0,0);
+    spcoaPolarDrawKey=key;return true;
+}
+function spcoaPolarShowStatus(message,isError=false){
+    spcoaRadarStatus(message);
+    const valid=document.getElementById("spcoa-radar-valid");
+    if(valid)valid.textContent=isError?"Radar: "+message:spcoaRadarValidLabel(spcoaReadRadarPrefs(),null,false);
+    const root=spcoaPolarLegendElement();
+    if(!root)return;
+    let status=document.getElementById("spcoa-polar-render-status");
+    if(!status){
+        status=document.createElement("div");status.id="spcoa-polar-render-status";
+        status.style.cssText="display:none;flex:none;font-size:10px;color:#9b2626;overflow-wrap:anywhere;line-height:1.2;";
+        root.appendChild(status);
+    }
+    status.textContent=isError?message:"";status.style.display=isError?"block":"none";
+    root.title=message;
+}
+window.__SPCOA_MRMS_PTYPE_STATE=()=>({build:SPCOA_VIEWER_BUILD,prefs:spcoaReadRadarPrefs(),
+    ready:spcoaPolarSourceReady(),error:spcoaPolarError,manifest:spcoaPolarManifest,
+    bitmap:spcoaPolarBitmap?{width:spcoaPolarBitmap.width,height:spcoaPolarBitmap.height}:null,
+    canvas:spcoaPolarCanvas?{width:spcoaPolarCanvas.width,height:spcoaPolarCanvas.height,
+        display:spcoaPolarCanvas.style.display,opacity:spcoaPolarCanvas.style.opacity}:null,
+    lastStatus:window.__SPCOA_RADAR_LAST_STATUS||null});
 function spcoaPolarFormatTime(stamp){
     const d=new Date(stamp);
     return Number.isFinite(d.getTime())?spcoaObsFormat(d):"time unavailable";
 }
 function spcoaPolarSourceReady(){
-    try{return !!map.getLayer(SPCOA_POLAR_LAYER_ID) && !!map.getSource(SPCOA_POLAR_LAYER_ID) &&
-        !!map.isSourceLoaded(SPCOA_POLAR_LAYER_ID);}catch(_){return false;}
+    return !!spcoaPolarBitmap && !!spcoaPolarManifest && !!spcoaPolarDrawKey &&
+        spcoaReadRadarPrefs().enabled && spcoaReadRadarPrefs().mode==="mrms_polar";
 }
 function spcoaPolarLegendElement(){
     if(!__MP_CHILD)return null;
@@ -12029,8 +12100,10 @@ function spcoaPolarRemoveLayer(){
     spcoaPolarSerial++;
     if(map.getLayer(SPCOA_POLAR_LAYER_ID))map.removeLayer(SPCOA_POLAR_LAYER_ID);
     if(map.getSource(SPCOA_POLAR_LAYER_ID))map.removeSource(SPCOA_POLAR_LAYER_ID);
-    spcoaPolarManifest=null;spcoaPolarImagePath=null;spcoaPolarLastPoll=0;
+    spcoaPolarDropImage();spcoaPolarError="";spcoaPolarLastPoll=0;
     spcoaPolarInFlight=null;
+    const status=document.getElementById("spcoa-polar-render-status");
+    if(status){status.textContent="";status.style.display="none";}
     const legend=document.getElementById("spcoa-polar-reflectivity-legend");
     if(legend)legend.style.display="none";
 }
@@ -12055,58 +12128,54 @@ function spcoaPolarValidManifest(payload){
     return payload;
 }
 function spcoaPolarSetOpacity(){
-    if(map.getLayer(SPCOA_POLAR_LAYER_ID))
-        map.setPaintProperty(SPCOA_POLAR_LAYER_ID,"raster-opacity",spcoaReadRadarPrefs().opacity/100);
+    if(spcoaPolarCanvas)spcoaPolarCanvas.style.opacity=String(spcoaReadRadarPrefs().opacity/100);
 }
 async function spcoaPolarPoll(){
     if(spcoaPolarInFlight)return spcoaPolarInFlight;
     if(Date.now()-spcoaPolarLastPoll<SPCOA_POLAR_POLL_MS)return;
     spcoaPolarLastPoll=Date.now();
     const serial=spcoaPolarSerial;
+    const active=()=>serial===spcoaPolarSerial && spcoaReadRadarPrefs().mode==="mrms_polar" && spcoaReadRadarPrefs().enabled;
     const promise=(async()=>{
+        let staged=null,stage="metadata";
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),20000);
         try{
-            const response=await fetch(`${S3_BASE_URL}/mrms_ptype/latest.json?t=${Date.now()}`,{cache:"no-store"});
+            const response=await fetch(`${S3_BASE_URL}/mrms_ptype/latest.json?t=${Date.now()}`,
+                {cache:"no-store",mode:"cors",signal:controller.signal});
             if(!response.ok)throw new Error("HTTP "+response.status+" for latest.json");
             const candidate=spcoaPolarValidManifest(await response.json());
-            if(serial!==spcoaPolarSerial || spcoaReadRadarPrefs().mode!=="mrms_polar" ||
-               !spcoaReadRadarPrefs().enabled)return;
-            const path=candidate.image_path;
-            const frameKey=path+"?v="+candidate.frame_id;
-            const imageUrl=`${S3_BASE_URL}/${frameKey}`;
-            const bounds=candidate.bounds;
-            const corners=[[bounds[0],bounds[3]],[bounds[2],bounds[3]],
-                [bounds[2],bounds[1]],[bounds[0],bounds[1]]];
-            const current=map.getSource(SPCOA_POLAR_LAYER_ID);
-            if(!current){
-                map.addSource(SPCOA_POLAR_LAYER_ID,{type:"image",url:imageUrl,coordinates:corners,
-                    attribution:'NOAA MRMS reflectivity; MRMS + HRRR F00 ptype guidance'});
-            }else if(spcoaPolarImagePath!==frameKey){
-                if(typeof current.updateImage!=="function"){
-                    map.removeLayer(SPCOA_POLAR_LAYER_ID);map.removeSource(SPCOA_POLAR_LAYER_ID);
-                    map.addSource(SPCOA_POLAR_LAYER_ID,{type:"image",url:imageUrl,coordinates:corners});
-                }else current.updateImage({url:imageUrl,coordinates:corners});
+            if(!active())return;
+            const frameKey=candidate.image_path+"?v="+candidate.frame_id;
+            if(frameKey!==spcoaPolarImagePath || !spcoaPolarBitmap){
+                stage="PNG";
+                const imageResponse=await fetch(`${S3_BASE_URL}/${frameKey}`,
+                    {cache:"no-store",mode:"cors",signal:controller.signal});
+                if(!imageResponse.ok)throw new Error("HTTP "+imageResponse.status+" for latest.png");
+                const blob=await imageResponse.blob();
+                stage="PNG decode";
+                staged=await createImageBitmap(blob);
+                if(!active())return;
+                if(staged.width!==Number(candidate.width)||staged.height!==Number(candidate.height))
+                    throw new Error("PNG dimensions do not match metadata");
+                spcoaPolarBitmap?.close?.();spcoaPolarBitmap=staged;staged=null;
+                spcoaPolarImagePath=frameKey;
             }
-            if(!map.getLayer(SPCOA_POLAR_LAYER_ID))
-                map.addLayer({id:SPCOA_POLAR_LAYER_ID,type:"raster",source:SPCOA_POLAR_LAYER_ID,
-                    paint:{"raster-opacity":0,"raster-fade-duration":0}},spcoaRadarBeforeLayerId());
-            spcoaPolarImagePath=frameKey;spcoaPolarManifest=candidate;
-            spcoaPolarSetOpacity();spcoaRadarSetValidText(spcoaReadRadarPrefs(),null,false);
-            spcoaRadarStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
+            spcoaPolarManifest=candidate;spcoaPolarError="";
+            stage="map draw";
+            spcoaPolarDraw();
+            spcoaPolarShowStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
                 "; precipitation type guidance HRRR F00 "+candidate.hrrr_valid_utc);
         }catch(error){
-            if(serial===spcoaPolarSerial && spcoaReadRadarPrefs().mode==="mrms_polar"){
-                // Stale or mismatched metadata is NOT a live radar product.
-                if(/stale|too old|geographic bounds|incompatible/i.test(error.message)){
-                    if(map.getLayer(SPCOA_POLAR_LAYER_ID))map.removeLayer(SPCOA_POLAR_LAYER_ID);
-                    if(map.getSource(SPCOA_POLAR_LAYER_ID))map.removeSource(SPCOA_POLAR_LAYER_ID);
-                    spcoaPolarManifest=null;spcoaPolarImagePath=null;
-                }
-                spcoaRadarStatus("MRMS 4-type unavailable: "+error.message);
-                const valid=document.getElementById("spcoa-radar-valid");
-                if(valid)valid.textContent="Radar: MRMS 4-type unavailable — "+error.message;
-                console.warn("SPCOA V206 four-type radar unavailable",error);
+            if(active()){
+                if(/stale|too old|geographic bounds|incompatible/i.test(error.message)||
+                   (spcoaPolarManifest && Date.now()-Date.parse(spcoaPolarManifest.mrms_valid_utc)>45*60000))
+                    spcoaPolarDropImage();
+                spcoaPolarError=stage+": "+(error.name==="AbortError"?"request timed out":String(error.message||error));
+                spcoaPolarShowStatus("MRMS "+spcoaPolarError,true);
+                console.warn("SPCOA V207 four-type radar unavailable",stage,error);
             }
-        }
+        }finally{clearTimeout(timer);staged?.close?.();}
     })();
     spcoaPolarInFlight=promise;
     try{await promise;}finally{if(spcoaPolarInFlight===promise)spcoaPolarInFlight=null;}
@@ -12117,30 +12186,19 @@ function spcoaPolarRefresh(p){
         spcoaRadarTopClear();spcoaRadarRemoveLayer();
     }
     spcoaMrmsRemoveLayers();
-    spcoaPolarUpdateLegend();spcoaPolarSetOpacity();
+    spcoaPolarUpdateLegend();spcoaPolarSetOpacity();spcoaPolarDraw();
     void spcoaPolarPoll();
 }
-async function spcoaPolarWaitForMapImage(timeoutMs=12000){
-    if(!spcoaPolarInFlight && !spcoaPolarManifest)spcoaPolarLastPoll=0;
-    if(spcoaPolarInFlight)await spcoaPolarInFlight;
-    if(!spcoaPolarManifest){await spcoaPolarPoll();}
-    if(!map.getSource(SPCOA_POLAR_LAYER_ID) || !map.getLayer(SPCOA_POLAR_LAYER_ID))
-        throw new Error("MRMS 4-type PNG unavailable: publish the V206 backend first");
-    if(spcoaPolarSourceReady())return;
-    await new Promise((resolve,reject)=>{
-        let complete=false;
-        const finish=e=>{
-            if(complete)return;complete=true;clearTimeout(timer);
-            map.off("sourcedata",onData);map.off("error",onError);
-            e?reject(e):resolve();
-        };
-        const onData=e=>{if(e.sourceId===SPCOA_POLAR_LAYER_ID && e.isSourceLoaded)finish();};
-        const onError=e=>{if(e.sourceId===SPCOA_POLAR_LAYER_ID)
-            finish(new Error("MRMS 4-type map image failed to load"));};
-        const timer=setTimeout(()=>finish(new Error("MRMS 4-type image did not load in time")),timeoutMs);
-        map.on("sourcedata",onData);map.on("error",onError);
-        if(spcoaPolarSourceReady())finish();
-    });
+async function spcoaPolarWaitForMapImage(timeoutMs=15000){
+    if(!spcoaPolarInFlight && !spcoaPolarSourceReady())spcoaPolarLastPoll=0;
+    let timer;
+    try{
+        await Promise.race([spcoaPolarInFlight||spcoaPolarPoll(),new Promise((_,reject)=>{
+            timer=setTimeout(()=>reject(new Error("MRMS image did not load in time")),timeoutMs);
+        })]);
+    }finally{clearTimeout(timer);}
+    if(!spcoaPolarSourceReady()||!spcoaPolarDraw(true))
+        throw new Error("MRMS 4-type image unavailable: "+(spcoaPolarError||"no current image"));
 }
 function spcoaPolarDrawExportLegend(ctx,outW,mapH,mapY=0){
     if(!spcoaReadRadarPrefs().enabled||spcoaReadRadarPrefs().mode!=="mrms_polar" || outW<520)return;
@@ -12319,7 +12377,7 @@ function spcoaRadarRefresh(){
         spcoaMrmsRefresh(p);
         return;
     }
-    if(map.getLayer(SPCOA_POLAR_LAYER_ID))spcoaPolarRemoveLayer();
+    if(spcoaPolarManifest || spcoaPolarInFlight || spcoaPolarError || map.getLayer(SPCOA_POLAR_LAYER_ID))spcoaPolarRemoveLayer();
     // Clear MRMS on an existing standard radar mode; never leave both on.
     if(map.getLayer(SPCOA_MRMS_REFLECTIVITY_ID) || map.getLayer(SPCOA_MRMS_PTYPE_ID))
         spcoaMrmsRemoveLayers();
@@ -12594,11 +12652,9 @@ map.on("sourcedata",event=>{
             spcoaRadarStatus(spcoaRadarActiveLabel+" · Imagery loaded; echo-free areas transparent");
     }
 });
-map.on("sourcedata",event=>{
-    if(event.sourceId===SPCOA_POLAR_LAYER_ID && event.isSourceLoaded &&
-       spcoaReadRadarPrefs().mode==="mrms_polar")
-        spcoaRadarSetValidText(spcoaReadRadarPrefs(),null,false);
-});
+// Reproject existing PNG immediately as the camera moves; no new fetch on pan/zoom.
+map.on("render",()=>{if(spcoaPolarBitmap)spcoaPolarDraw();});
+map.on("resize",()=>{if(spcoaPolarBitmap)spcoaPolarDraw(true);});
 map.on("error",event=>{
     const message=String(event?.error?.message||"Radar imagery could not be retrieved");
     if([SPCOA_MRMS_REFLECTIVITY_ID,SPCOA_MRMS_PTYPE_ID].includes(event.sourceId) ||
@@ -12664,8 +12720,13 @@ document.addEventListener("visibilitychange",()=>{
 window.setInterval(()=>{
     if(document.hidden || spcoaRadarPlayback.active)return;
     const p=spcoaReadRadarPrefs();
-    if(p.enabled && ["mrms","mrms_polar"].includes(p.mode))spcoaRadarSchedule(50);
+    if(p.enabled && p.mode==="mrms")spcoaRadarSchedule(50);
 },SPCOA_MRMS_REFRESH_MS);
+window.setInterval(()=>{
+    if(!document.hidden && !spcoaRadarPlayback.active){
+        const p=spcoaReadRadarPrefs();if(p.enabled && p.mode==="mrms_polar")spcoaRadarSchedule(50);
+    }
+},SPCOA_POLAR_POLL_MS);
 // This is a separate 1-minute check; existing CONUS radar refresh remains 5-minute.
 window.setInterval(()=>{
     if(document.hidden || !spcoaRadarSelected() || spcoaRadarPlayback.active)return;
@@ -25938,6 +25999,7 @@ async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0) {
     await spcoaDrawExportMapBase(ctx, outW, mapH, mapY);
     const layers = [
         weatherCanvas, ...(spcoaRadarTopReady ? [spcoaRadarAboveFillCanvas] : []),
+        ...(spcoaPolarSourceReady() && spcoaPolarCanvas ? [spcoaPolarCanvas] : []),
         // V197 export order matches the live CSS stack: geography below
         // numerical contours, including when saving PNG/MP4 radar animations.
         geographyCanvas, contourCanvas, vectorCanvas,
@@ -25945,12 +26007,12 @@ async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0) {
         annotationCanvas, contourLabelCanvas
     ].filter(Boolean);
     for (const layer of layers) {
-        if(layer===spcoaRadarAboveFillCanvas){
+        if(layer===spcoaRadarAboveFillCanvas || layer===spcoaPolarCanvas){
             ctx.save();ctx.globalAlpha=spcoaReadRadarPrefs().opacity/100;
         }
         ctx.drawImage(layer, 0, 0, layer.width, layer.height,
             0, mapY, outW, mapH);
-        if(layer===spcoaRadarAboveFillCanvas)ctx.restore();
+        if(layer===spcoaRadarAboveFillCanvas || layer===spcoaPolarCanvas)ctx.restore();
     }
     spcoaDrawSatelliteExportAttribution(ctx, outW, mapH, mapY);
     spcoaPolarDrawExportLegend(ctx,outW,mapH,mapY);
