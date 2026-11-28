@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install 'numpy<3' rasterio Pillow requests boto3 herbie-data
+          pip install 'numpy<3' rasterio Pillow requests boto3 herbie-data scipy
           python - <<'PY'
           import rasterio
           with rasterio.Env() as env:
@@ -50,4 +50,5 @@ jobs:
       - name: Publish latest four-type reflectivity
         run: |
           python spcoa_mrms_ptype_backend_v206.py \
-            --bounds -111 36.5 -92 49 --width 1800
+            --bounds -111 36.5 -92 49 --width 1800 \
+            --max-fill-km 50 --ice-fill-km 15 --ptype-sigma 1.2
