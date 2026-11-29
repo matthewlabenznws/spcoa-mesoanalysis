@@ -2,10 +2,6 @@ name: SPCOA MRMS 4-Type Reflectivity (V206)
 
 on:
   workflow_dispatch:
-  schedule:
-    # One image every ten minutes. MRMS updates ~2 min; the renderer does not
-    # claim the output updates at the full source cadence.
-    - cron: '*/10 * * * *'
 
 permissions:
   contents: read
@@ -47,8 +43,8 @@ jobs:
                   raise RuntimeError('GDAL GRIB driver is required for HRRR/MRMS decoding')
           print('GRIB driver available')
           PY
-      - name: Publish latest four-type reflectivity
+      - name: Publish latest and rolling two-hour four-type archive
         run: |
           python spcoa_mrms_ptype_backend_v206.py \
             --bounds -125 24 -66 50 --width 8000 \
-            --max-fill-km 150 --ice-fill-km 15 --ptype-sigma 3.6 --edge-sigma 0.3 --rain-min-dbz 10
+            --max-fill-km 150 --ice-fill-km 15 --ptype-sigma 3.6 --edge-sigma 0.3 --rain-min-dbz 10 --unclassified hide
