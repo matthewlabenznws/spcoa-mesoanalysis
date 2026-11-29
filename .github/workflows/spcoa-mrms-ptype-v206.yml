@@ -51,4 +51,4 @@ jobs:
         run: |
           python spcoa_mrms_ptype_backend_v206.py \
             --bounds -111 36.5 -92 49 --width 1800 \
-            --max-fill-km 50 --ice-fill-km 15 --ptype-sigma 1.2
+            --max-fill-km 150 --ice-fill-km 15 --ptype-sigma 2.5 --edge-sigma 0.65
