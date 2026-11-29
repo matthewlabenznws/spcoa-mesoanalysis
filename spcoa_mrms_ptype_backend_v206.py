@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V211: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
+"""V212: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
 Uses the nearest available 15-minute HRRR valid time (max difference 30 min),
 newest cycle first for equally close times. No MRMS PrecipFlag classification.
 Nearby HRRR categories fill unclassified echoes within configurable limits.
@@ -317,12 +317,22 @@ def report_ptype_diagnostics(refl, flags, types, transform, refl_time, init, val
     print("=== END DIAGNOSTICS ===\n", flush=True)
 
 
-def colorize(refl: np.ndarray, classes: np.ndarray, edge_sigma: float = 0.65) -> Image.Image:
+def display_mask(refl: np.ndarray, classes: np.ndarray, rain_min_dbz: float = 10.0):
+    """Display filter only; unknown and winter echoes retain the 5 dBZ floor."""
+    if refl.shape != classes.shape:
+        raise ValueError("Shapes must match")
+    if not np.isfinite(rain_min_dbz) or not 5 <= rain_min_dbz <= 85:
+        raise ValueError("rain_min_dbz must be between 5 and 85")
+    return echo_mask(refl) & ((classes != 1) | (refl >= rain_min_dbz))
+
+
+def colorize(refl: np.ndarray, classes: np.ndarray, edge_sigma: float = 0.3,
+             rain_min_dbz: float = 10.0) -> Image.Image:
     """Render intensity-dependent color by class; no echo is transparent."""
     if refl.shape != classes.shape:
         raise ValueError("Shapes must match")
     rgba = np.zeros((*refl.shape, 4), dtype=np.uint8)
-    finite = np.isfinite(refl) & (refl >= 5) & (refl <= 85)
+    finite = display_mask(refl, classes, rain_min_dbz)
     dbz = np.nan_to_num(refl, nan=0.0)
     for klass, stops in PALETTES.items():
         selection = finite & (classes == klass)
@@ -345,7 +355,7 @@ def colorize(refl: np.ndarray, classes: np.ndarray, edge_sigma: float = 0.65) ->
     return Image.fromarray(rgba, mode="RGBA")
 
 
-def demo(path: Path) -> dict:
+def demo(path: Path, edge_sigma=0.3, rain_min_dbz=10.0) -> dict:
     """Offline synthetic visual test. NEVER publish this as an observed frame."""
     h, w = 900, 1600
     x = np.linspace(0, 1, w, dtype=np.float32)[None, :]
@@ -356,7 +366,7 @@ def demo(path: Path) -> dict:
     classes[:, w // 4:w // 2] = 1
     classes[:, w // 2:3 * w // 4] = 3
     classes[:, 3 * w // 4:] = 4
-    img = colorize(bands, classes)
+    img = colorize(bands, classes, edge_sigma, rain_min_dbz)
     img.save(path)
     return {"demo_only": True, "width": w, "height": h, "output": str(path)}
 
@@ -385,22 +395,26 @@ def main():
     ap.add_argument("--output", type=Path, help="Save PNG to this path (always available in --demo)")
     ap.add_argument("--bounds", nargs=4, type=float, default=[-111, 36.5, -92, 49],
                     metavar=("WEST", "SOUTH", "EAST", "NORTH"))
-    ap.add_argument("--width", type=int, default=1800)
+    ap.add_argument("--width", type=int, default=2600)
     ap.add_argument("--max-fill-km", type=float, default=150.0,
                     help="Rain/snow extrapolation radius, approx ground km; -1 unlimited test, 0 off")
     ap.add_argument("--ice-fill-km", type=float, default=15.0,
                     help="Maximum extrapolation for ice pellets/freezing rain, approx ground km")
-    ap.add_argument("--ptype-sigma", type=float, default=2.5,
+    ap.add_argument("--ptype-sigma", type=float, default=3.6,
                     help="Gaussian smoothing of rain/snow boundaries, in output pixels; 0 off")
-    ap.add_argument("--edge-sigma", type=float, default=0.65,
+    ap.add_argument("--edge-sigma", type=float, default=0.3,
                     help="Display-only inward radar edge feathering, in output pixels; 0 off")
+    ap.add_argument("--rain-min-dbz", type=float, default=10.0,
+                    help="Rain-only display threshold; other classes keep 5 dBZ")
     args = ap.parse_args()
+    if not np.isfinite(args.rain_min_dbz) or not 5 <= args.rain_min_dbz <= 85:
+        ap.error("--rain-min-dbz must be between 5 and 85")
     if not np.isfinite(args.edge_sigma) or not 0 <= args.edge_sigma <= 2:
         ap.error("--edge-sigma must be between 0 and 2")
     if args.demo:
         destination = args.output or Path("spcoa_mrms_ptype_demo.png")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        print(json.dumps(demo(destination), indent=2))
+        print(json.dumps(demo(destination, args.edge_sigma, args.rain_min_dbz), indent=2))
         return
     now = datetime.now(UTC)
     bbox = tuple(args.bounds)
@@ -415,11 +429,19 @@ def main():
         flags = load_hrrr_flags(hrrr_path, transform, width, height)
         types, fill_stats = classify(refl, flags, transform, args.max_fill_km,
                                      args.ice_fill_km, args.ptype_sigma)
-        print("\n=== V211 PTYPE GAP FILL DIAGNOSTICS ===", flush=True)
+        print("\n=== V212 PTYPE GAP FILL DIAGNOSTICS ===", flush=True)
         print(json.dumps(fill_stats, indent=2), flush=True)
         print("=== END GAP FILL DIAGNOSTICS ===\n", flush=True)
         report_ptype_diagnostics(refl, flags, types, transform, refl_time, hrrr_init, hrrr_time)
-        image = colorize(refl, types, args.edge_sigma)
+        visible = display_mask(refl, types, args.rain_min_dbz)
+        displayed_counts = {PTYPE_NAMES[k]: int((visible & (types == k)).sum()) for k in range(5)}
+        rain_filtered = int((echo_mask(refl) & (types == 1) & ~visible).sum())
+        print("=== V212 DISPLAY FILTER DIAGNOSTICS ===", flush=True)
+        print(json.dumps({"rain_min_dbz": args.rain_min_dbz, "other_min_dbz": 5,
+                          "rain_echo_pixels_filtered": rain_filtered,
+                          "displayed_pixels_by_type": displayed_counts}, indent=2), flush=True)
+        print("=== END DISPLAY FILTER DIAGNOSTICS ===", flush=True)
+        image = colorize(refl, types, args.edge_sigma, args.rain_min_dbz)
         if image.size != (width, height):
             raise RuntimeError("Image dimensions do not match georeferencing")
         filename = refl_time.strftime("%Y%m%dT%H%M%SZ") + ".png"
@@ -432,7 +454,7 @@ def main():
             "frame_id": refl_time.strftime("%Y%m%dT%H%M%SZ"),
             "bounds": list(bbox), "width": width, "height": height,
             "mrms_valid_utc": refl_time.isoformat().replace("+00:00", "Z"),
-            "backend_version": "V211",
+            "backend_version": "V212",
             "ptype_gap_fill": fill_stats,
             "edge_sigma_pixels": args.edge_sigma,
             "hrrr_init_utc": hrrr_init.isoformat().replace("+00:00", "Z"),
@@ -441,8 +463,11 @@ def main():
             "hrrr_valid_utc": hrrr_time.isoformat().replace("+00:00", "Z"),
             "mrms_source": "NOAA MRMS MergedReflectivityQCComposite",
             "ptype_source": "Time-matched HRRR CRAIN/CSNOW/CICEP/CFRZR with distance-limited extrapolation and rain/snow smoothing",
-            "note": "All precipitation types are HRRR guidance or spatial estimates, not surface observations; unclassified echoes gray; observed composite reflectivity intensity unchanged; display edge opacity feathered; extrapolation may misclassify echoes",
+            "note": "All precipitation types are HRRR guidance or spatial estimates, not surface observations; unclassified echoes gray; observed composite reflectivity intensity unchanged; display edge opacity feathered; weak rain filtered separately; extrapolation may misclassify echoes",
             "units": "dBZ", "reflectivity_threshold_dbz": 5,
+            "rain_min_dbz": args.rain_min_dbz,
+            "rain_echo_pixels_filtered": rain_filtered,
+            "displayed_counts_by_type": displayed_counts,
             "counts_by_type": {PTYPE_NAMES[k]: int((echo_mask(refl) & (types == k)).sum()) for k in range(5)},
             "generated_utc": now.isoformat().replace("+00:00", "Z"),
         }
