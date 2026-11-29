@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V211"; // MRMS four-type canvas; V209–V211 metadata compatible
+const SPCOA_VIEWER_BUILD = "V212"; // MRMS four-type canvas; V209–V212 metadata compatible
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2778,7 +2778,7 @@ function spcoaInstallRadarControls() {
     const polarModeNote=document.createElement("div");
     polarModeNote.id="spcoa-polar-mode-note";
     polarModeNote.style.cssText="display:none;color:#b9d6e6;font-size:10px;line-height:1.5;padding:7px;border:1px solid #47647a;border-radius:4px;";
-    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance or spatial estimates, not direct surface observations. V211 smooths rain/snow boundaries and radar edges. Gap filling may extrapolate far from model precipitation; verify against observations. V209 and V210 also supported. Animation/MP4 not yet supported.";
+    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance or spatial estimates, not direct surface observations. V212 uses a configurable rain-only display threshold and zoom-dependent image interpolation. Gap filling may extrapolate far from model precipitation; verify against observations. V209–V211 also supported. Animation/MP4 not yet supported.";
     panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,mrmsOptions,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
         opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
@@ -12021,7 +12021,12 @@ function spcoaPolarDraw(force=false){
     if(c.width!==bw)c.width=bw;if(c.height!==bh)c.height=bh;
     const ctx=c.getContext("2d"),sx=bw/w,sy=bh/h;
     ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,bw,bh);
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+    // Avoid magnifying the source with bilinear filtering at close zoom.
+    // Device-pixel scale includes the canvas backing-store pixel ratio.
+    const radarScaleX=Math.hypot((ne.x-nw.x)*sx,(ne.y-nw.y)*sy)/spcoaPolarBitmap.width;
+    const radarScaleY=Math.hypot((sw.x-nw.x)*sx,(sw.y-nw.y)*sy)/spcoaPolarBitmap.height;
+    ctx.imageSmoothingEnabled=Math.max(radarScaleX,radarScaleY)<=1.5;
+    ctx.imageSmoothingQuality="high";
     ctx.setTransform((ne.x-nw.x)*sx/spcoaPolarBitmap.width,(ne.y-nw.y)*sy/spcoaPolarBitmap.width,
         (sw.x-nw.x)*sx/spcoaPolarBitmap.height,(sw.y-nw.y)*sy/spcoaPolarBitmap.height,nw.x*sx,nw.y*sy);
     ctx.drawImage(spcoaPolarBitmap,0,0);
@@ -12075,6 +12080,7 @@ function spcoaPolarLegendElement(){
         group.style.cssText="min-height:0;display:flex;align-items:center;justify-content:center;gap:5px;flex:1;";
         const title=document.createElement("span");
         title.textContent=category.label;
+        title.dataset.ptypeCategory=category.key;
         title.style.cssText="writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;"+
             "font-weight:700;white-space:nowrap;min-width:17px;text-align:center;";
         const swatch=document.createElement("div");
@@ -12093,8 +12099,13 @@ function spcoaPolarLegendElement(){
 }
 function spcoaPolarUpdateLegend(){
     const element=spcoaPolarLegendElement();
-    if(element)element.style.display=spcoaReadRadarPrefs().enabled &&
-        spcoaReadRadarPrefs().mode==="mrms_polar"?"flex":"none";
+    if(element){
+        element.style.display=spcoaReadRadarPrefs().enabled &&
+            spcoaReadRadarPrefs().mode==="mrms_polar"?"flex":"none";
+        const label=element.querySelector('[data-ptype-category="rain"]');
+        const min=Number(spcoaPolarManifest?.rain_min_dbz??5);
+        if(label)label.textContent=min>5?`Rain ≥${min} dBZ`:"Rain";
+    }
 }
 function spcoaPolarRemoveLayer(){
     spcoaPolarSerial++;
@@ -12108,11 +12119,11 @@ function spcoaPolarRemoveLayer(){
     if(legend)legend.style.display="none";
 }
 function spcoaPolarValidManifest(payload){
-    if(!payload || !["V209","V210","V211"].includes(payload.backend_version) || payload.schema!=="spcoa-mrms-ptype-v1" ||
+    if(!payload || !["V209","V210","V211","V212"].includes(payload.backend_version) || payload.schema!=="spcoa-mrms-ptype-v1" ||
         typeof payload.image_path!=="string" ||
         payload.image_path!=="mrms_ptype/latest.png" ||
         !/^\d{8}T\d{6}Z$/.test(payload.frame_id))
-        throw new Error("MRMS ptype metadata missing or incompatible; requires V209, V210 or V211 backend");
+        throw new Error("MRMS ptype metadata missing or incompatible; requires V209–V212 backend");
     const b=payload.bounds;
     if(!Array.isArray(b)||b.length!==4||b.some(v=>typeof v!=="number"||!Number.isFinite(v))||
         !(b[0]<b[2] && b[1]<b[3]) || b[0]<-180 || b[2]>180 || b[1]<-85 || b[3]>85)
@@ -12162,6 +12173,7 @@ async function spcoaPolarPoll(){
                 spcoaPolarImagePath=frameKey;
             }
             spcoaPolarManifest=candidate;spcoaPolarError="";
+            spcoaPolarUpdateLegend();
             stage="map draw";
             spcoaPolarDraw();
             spcoaPolarShowStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
@@ -12174,7 +12186,7 @@ async function spcoaPolarPoll(){
                     spcoaPolarDropImage();
                 spcoaPolarError=stage+": "+(error.name==="AbortError"?"request timed out":String(error.message||error));
                 spcoaPolarShowStatus("MRMS "+spcoaPolarError,true);
-                console.warn("SPCOA V211 four-type radar unavailable",stage,error);
+                console.warn("SPCOA V212 four-type radar unavailable",stage,error);
             }
         }finally{clearTimeout(timer);staged?.close?.();}
     })();
@@ -12220,7 +12232,8 @@ function spcoaPolarDrawExportLegend(ctx,outW,mapH,mapY=0){
             topY+(h*i/6)));
         ctx.save();ctx.translate(x+13,topY+h/2);ctx.rotate(-Math.PI/2);
         ctx.textAlign="center";ctx.font=`bold ${labelFont}px Arial,sans-serif`;
-        ctx.fillText(category.label,0,0);ctx.restore();
+        const min=Number(spcoaPolarManifest?.rain_min_dbz??5);
+        ctx.fillText(category.key==="rain"&&min>5?`Rain ≥${min} dBZ`:category.label,0,0);ctx.restore();
     });ctx.restore();
 }
 
