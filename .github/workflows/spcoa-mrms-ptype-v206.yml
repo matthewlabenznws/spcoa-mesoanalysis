@@ -50,5 +50,5 @@ jobs:
       - name: Publish latest four-type reflectivity
         run: |
           python spcoa_mrms_ptype_backend_v206.py \
-            --bounds -111 36.5 -92 49 --width 2600 \
+            --bounds -125 24 -66 50 --width 8000 \
             --max-fill-km 150 --ice-fill-km 15 --ptype-sigma 3.6 --edge-sigma 0.3 --rain-min-dbz 10
