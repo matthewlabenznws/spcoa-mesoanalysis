@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V212"; // MRMS four-type canvas; V209–V212 metadata compatible
+const SPCOA_VIEWER_BUILD = "V213"; // Full CONUS MRMS four-type canvas; V209–V213 metadata compatible
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2778,7 +2778,7 @@ function spcoaInstallRadarControls() {
     const polarModeNote=document.createElement("div");
     polarModeNote.id="spcoa-polar-mode-note";
     polarModeNote.style.cssText="display:none;color:#b9d6e6;font-size:10px;line-height:1.5;padding:7px;border:1px solid #47647a;border-radius:4px;";
-    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance or spatial estimates, not direct surface observations. V212 uses a configurable rain-only display threshold and zoom-dependent image interpolation. Gap filling may extrapolate far from model precipitation; verify against observations. V209–V211 also supported. Animation/MP4 not yet supported.";
+    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance or spatial estimates, not direct surface observations. V213 expands to the full CONUS viewer domain and retains configurable rain-only filtering and zoom-dependent image interpolation. Gap filling may extrapolate far from model precipitation; verify against observations. V209–V212 also supported. Animation/MP4 not yet supported.";
     panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,mrmsOptions,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
         opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
@@ -12119,11 +12119,11 @@ function spcoaPolarRemoveLayer(){
     if(legend)legend.style.display="none";
 }
 function spcoaPolarValidManifest(payload){
-    if(!payload || !["V209","V210","V211","V212"].includes(payload.backend_version) || payload.schema!=="spcoa-mrms-ptype-v1" ||
+    if(!payload || !["V209","V210","V211","V212","V213"].includes(payload.backend_version) || payload.schema!=="spcoa-mrms-ptype-v1" ||
         typeof payload.image_path!=="string" ||
         payload.image_path!=="mrms_ptype/latest.png" ||
         !/^\d{8}T\d{6}Z$/.test(payload.frame_id))
-        throw new Error("MRMS ptype metadata missing or incompatible; requires V209–V212 backend");
+        throw new Error("MRMS ptype metadata missing or incompatible; requires V209–V213 backend");
     const b=payload.bounds;
     if(!Array.isArray(b)||b.length!==4||b.some(v=>typeof v!=="number"||!Number.isFinite(v))||
         !(b[0]<b[2] && b[1]<b[3]) || b[0]<-180 || b[2]>180 || b[1]<-85 || b[3]>85)
@@ -12150,7 +12150,7 @@ async function spcoaPolarPoll(){
     const promise=(async()=>{
         let staged=null,stage="metadata";
         const controller=new AbortController();
-        const timer=setTimeout(()=>controller.abort(),20000);
+        const timer=setTimeout(()=>controller.abort(),60000);
         try{
             const response=await fetch(`${S3_BASE_URL}/mrms_ptype/latest.json?t=${Date.now()}`,
                 {cache:"no-store",mode:"cors",signal:controller.signal});
@@ -12186,7 +12186,7 @@ async function spcoaPolarPoll(){
                     spcoaPolarDropImage();
                 spcoaPolarError=stage+": "+(error.name==="AbortError"?"request timed out":String(error.message||error));
                 spcoaPolarShowStatus("MRMS "+spcoaPolarError,true);
-                console.warn("SPCOA V212 four-type radar unavailable",stage,error);
+                console.warn("SPCOA V213 four-type radar unavailable",stage,error);
             }
         }finally{clearTimeout(timer);staged?.close?.();}
     })();
@@ -12202,7 +12202,7 @@ function spcoaPolarRefresh(p){
     spcoaPolarUpdateLegend();spcoaPolarSetOpacity();spcoaPolarDraw();
     void spcoaPolarPoll();
 }
-async function spcoaPolarWaitForMapImage(timeoutMs=15000){
+async function spcoaPolarWaitForMapImage(timeoutMs=65000){
     if(!spcoaPolarInFlight && !spcoaPolarSourceReady())spcoaPolarLastPoll=0;
     let timer;
     try{
@@ -25782,7 +25782,7 @@ async function spcoaDrawExportMapBase(ctx, outW, mapH, mapY = 0) {
             }
             spcoaRadarRefresh();
             if(radarPrefs.mode==="mrms_polar"){
-                await spcoaPolarWaitForMapImage(15000);
+                await spcoaPolarWaitForMapImage(65000);
             }else if(radarPrefs.mode==="mrms") {
                 // V205: The MRMS composite uses two independent NCEP rasters,
                 // NOT the old IEM/NEXRAD SPCOA_RADAR_LAYER_ID. Wait for both
