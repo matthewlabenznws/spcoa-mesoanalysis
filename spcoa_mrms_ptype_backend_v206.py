@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""V213: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
+"""V215: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
 Uses the nearest available 15-minute HRRR valid time (max difference 30 min),
 newest cycle first for equally close times. No MRMS PrecipFlag classification.
 Nearby HRRR categories fill unclassified echoes within configurable limits.
-Rain/snow boundaries are lightly smoothed; remaining unknown echoes stay gray.
+Rain/snow boundaries are lightly smoothed; remaining unknown echoes are hidden by default (optional gray diagnostic mode).
 Keeps the V206 workflow filename, S3 keys, and v1 manifest interface.
 """
 from __future__ import annotations
@@ -319,22 +319,27 @@ def report_ptype_diagnostics(refl, flags, types, transform, refl_time, init, val
     print("=== END DIAGNOSTICS ===\n", flush=True)
 
 
-def display_mask(refl: np.ndarray, classes: np.ndarray, rain_min_dbz: float = 10.0):
-    """Display filter only; unknown and winter echoes retain the 5 dBZ floor."""
+def display_mask(refl: np.ndarray, classes: np.ndarray, rain_min_dbz: float = 10.0,
+                 show_unclassified: bool = False):
+    """Display filter only; winter echoes retain the 5 dBZ floor."""
     if refl.shape != classes.shape:
         raise ValueError("Shapes must match")
     if not np.isfinite(rain_min_dbz) or not 5 <= rain_min_dbz <= 85:
         raise ValueError("rain_min_dbz must be between 5 and 85")
-    return echo_mask(refl) & ((classes != 1) | (refl >= rain_min_dbz))
+    visible = echo_mask(refl) & ((classes != 1) | (refl >= rain_min_dbz))
+    if not show_unclassified:
+        visible &= classes != 0
+    return visible
 
 
 def colorize(refl: np.ndarray, classes: np.ndarray, edge_sigma: float = 0.3,
-             rain_min_dbz: float = 10.0) -> Image.Image:
+             rain_min_dbz: float = 10.0,
+             show_unclassified: bool = False) -> Image.Image:
     """Render intensity-dependent color by class; no echo is transparent."""
     if refl.shape != classes.shape:
         raise ValueError("Shapes must match")
     rgba = np.zeros((*refl.shape, 4), dtype=np.uint8)
-    finite = display_mask(refl, classes, rain_min_dbz)
+    finite = display_mask(refl, classes, rain_min_dbz, show_unclassified)
     dbz = np.nan_to_num(refl, nan=0.0)
     for klass, stops in PALETTES.items():
         selection = finite & (classes == klass)
@@ -373,21 +378,90 @@ def demo(path: Path, edge_sigma=0.3, rain_min_dbz=10.0) -> dict:
     return {"demo_only": True, "width": w, "height": h, "output": str(path)}
 
 
+ARCHIVE_MINUTES = 120
+ARCHIVE_SCHEMA = "spcoa-mrms-ptype-archive-v1"
+FRAME_PATTERN = re.compile(r"[0-9]{8}T[0-9]{6}Z")
+
+
+def frame_time(frame_id):
+    if not isinstance(frame_id, str) or not FRAME_PATTERN.fullmatch(frame_id):
+        raise ValueError("Invalid archive frame ID")
+    return datetime.strptime(frame_id, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+
+
+def archive_publish(s3, bucket, prefix, image, metadata, now):
+    """Single writer. Publish immutable images before indexes; prune only this archive."""
+    from botocore.exceptions import ClientError
+    base = f"{prefix}/mrms_ptype/"
+    archive = base + "archive/"
+    index = base + "frames.json"
+    cutoff = now - timedelta(minutes=ARCHIVE_MINUTES)
+    frame_id = metadata["frame_id"]
+    stamp = frame_time(frame_id)
+    if not cutoff <= stamp <= now + timedelta(minutes=5):
+        raise ValueError("Cannot archive an out-of-window MRMS scan")
+    try:
+        response = s3.get_object(Bucket=bucket, Key=index)
+        with response["Body"] as body:
+            previous = json.load(body)
+        if previous.get("schema") != ARCHIVE_SCHEMA or not isinstance(previous.get("frames"), list):
+            raise ValueError("Archive index incompatible; refusing to overwrite it")
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404", "NotFound"):
+            raise
+        previous = {"frames": []}
+    frames = {}
+    for entry in previous["frames"]:
+        fid = entry["frame_id"]
+        when = frame_time(fid)
+        if entry.get("image_path") != f"mrms_ptype/archive/{fid}.png":
+            raise ValueError("Invalid image path in archive index")
+        if cutoff <= when <= now + timedelta(minutes=5):
+            frames[fid] = entry
+    duplicate = frame_id in frames
+    if not duplicate:
+        entry = dict(metadata, image_path=f"mrms_ptype/archive/{frame_id}.png")
+        s3.upload_file(str(image), bucket, f"{archive}{frame_id}.png", ExtraArgs={
+            "ContentType": "image/png", "CacheControl": "public,max-age=86400,immutable"})
+        frames[frame_id] = entry
+    ordered = [frames[fid] for fid in sorted(frames)]
+    def put_json(key, payload):
+        s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(payload, indent=2).encode("utf-8"),
+                      ContentType="application/json", CacheControl="no-cache,max-age=0")
+    # Never roll latest backwards. For a duplicate, the existing immutable
+    # image and metadata remain authoritative. Live clients use archive_path.
+    if frame_id == ordered[-1]["frame_id"]:
+        if not duplicate:
+            s3.upload_file(str(image), bucket, base + "latest.png", ExtraArgs={
+                "ContentType": "image/png", "CacheControl": "public,max-age=30"})
+        latest = dict(ordered[-1], image_path="mrms_ptype/latest.png",
+                      archive_path=ordered[-1]["image_path"])
+        put_json(base + "latest.json", latest)
+    put_json(index, {"schema": ARCHIVE_SCHEMA, "retention_minutes": ARCHIVE_MINUTES,
+                     "generated_utc": now.isoformat(), "frames": ordered})
+    # Use listing rather than only the old index so failed-run orphan images
+    # also expire. Never delete anything outside the exact timestamp pattern.
+    expired = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=archive):
+        for obj in page.get("Contents", []):
+            name = obj["Key"][len(archive):]
+            if name.endswith(".png") and FRAME_PATTERN.fullmatch(name[:-4]):
+                if frame_time(name[:-4]) < cutoff:
+                    expired.append({"Key": obj["Key"]})
+    for i in range(0, len(expired), 1000):
+        result = s3.delete_objects(Bucket=bucket, Delete={"Objects": expired[i:i+1000], "Quiet": True})
+        if result.get("Errors"):
+            raise RuntimeError(f"Archive cleanup failed: {result['Errors']}")
+    print(f"V215 archive: {len(ordered)} unique frames; deleted {len(expired)} expired images; duplicate={duplicate}", flush=True)
+    print(f"Published s3://{bucket}/{index}", flush=True)
+
+
 def upload_files(image: Path, metadata: dict, key: str):
     import boto3
     bucket = os.environ.get("SPCOA_MRMS_BUCKET", "spcoa-mesoanalysis")
     prefix = os.environ.get("SPCOA_MRMS_PREFIX", "spcoa").strip("/")
     s3 = boto3.client("s3", region_name=os.environ.get("AWS_DEFAULT_REGION", "us-east-2"))
-    image_key = f"{prefix}/{key}"
-    manifest_key = f"{prefix}/mrms_ptype/latest.json"
-    s3.upload_file(str(image), bucket, image_key, ExtraArgs={
-        "ContentType": "image/png", "CacheControl": "public,max-age=30"})
-    # Publish the metadata *after* the image succeeds. A timestamped query
-    # parameter busts browser/CDN caches for each new observed scan.
-    s3.put_object(Bucket=bucket, Key=manifest_key,
-        Body=json.dumps(metadata, indent=2).encode("utf-8"),
-        ContentType="application/json", CacheControl="public,max-age=35")
-    print(f"Published s3://{bucket}/{image_key} and s3://{bucket}/{manifest_key}", flush=True)
+    archive_publish(s3, bucket, prefix, image, metadata, datetime.now(UTC))
 
 
 def main():
@@ -408,7 +482,10 @@ def main():
                     help="Display-only inward radar edge feathering, in output pixels; 0 off")
     ap.add_argument("--rain-min-dbz", type=float, default=10.0,
                     help="Rain-only display threshold; other classes keep 5 dBZ")
+    ap.add_argument("--unclassified", choices=("hide", "gray"), default="hide",
+                    help="Hide unclassified echoes by default; gray restores diagnostic display")
     args = ap.parse_args()
+    show_unclassified = args.unclassified == "gray"
     if not np.isfinite(args.rain_min_dbz) or not 5 <= args.rain_min_dbz <= 85:
         ap.error("--rain-min-dbz must be between 5 and 85")
     if not np.isfinite(args.edge_sigma) or not 0 <= args.edge_sigma <= 2:
@@ -421,7 +498,7 @@ def main():
     now = datetime.now(UTC)
     bbox = tuple(args.bounds)
     transform, width, height = output_grid(bbox, args.width)
-    print(f"V213 domain W/S/E/N={bbox}; output {width} x {height} ({width*height/1e6:.2f} Mpx)", flush=True)
+    print(f"V215 domain W/S/E/N={bbox}; output {width} x {height} ({width*height/1e6:.2f} Mpx)", flush=True)
     with tempfile.TemporaryDirectory(prefix="spcoa_mrms_") as temp:
         temp = Path(temp)
         refl_time, refl_url = discover_mrms(now)
@@ -432,34 +509,37 @@ def main():
         flags = load_hrrr_flags(hrrr_path, transform, width, height)
         types, fill_stats = classify(refl, flags, transform, args.max_fill_km,
                                      args.ice_fill_km, args.ptype_sigma)
-        print("\n=== V213 PTYPE GAP FILL DIAGNOSTICS ===", flush=True)
+        print("\n=== V215 PTYPE GAP FILL DIAGNOSTICS ===", flush=True)
         print(json.dumps(fill_stats, indent=2), flush=True)
         print("=== END GAP FILL DIAGNOSTICS ===\n", flush=True)
         report_ptype_diagnostics(refl, flags, types, transform, refl_time, hrrr_init, hrrr_time)
         del flags  # release four full-domain float32 arrays before PNG rendering
-        visible = display_mask(refl, types, args.rain_min_dbz)
+        visible = display_mask(refl, types, args.rain_min_dbz, show_unclassified)
+        unknown_hidden = int((echo_mask(refl) & (types == 0) & ~visible).sum())
         displayed_counts = {PTYPE_NAMES[k]: int((visible & (types == k)).sum()) for k in range(5)}
         rain_filtered = int((echo_mask(refl) & (types == 1) & ~visible).sum())
-        print("=== V213 DISPLAY FILTER DIAGNOSTICS ===", flush=True)
+        print("=== V215 DISPLAY FILTER DIAGNOSTICS ===", flush=True)
         print(json.dumps({"rain_min_dbz": args.rain_min_dbz, "other_min_dbz": 5,
                           "rain_echo_pixels_filtered": rain_filtered,
+                          "unclassified_display": args.unclassified,
+                          "unclassified_echo_pixels_hidden": unknown_hidden,
                           "displayed_pixels_by_type": displayed_counts}, indent=2), flush=True)
         print("=== END DISPLAY FILTER DIAGNOSTICS ===", flush=True)
-        image = colorize(refl, types, args.edge_sigma, args.rain_min_dbz)
+        image = colorize(refl, types, args.edge_sigma, args.rain_min_dbz, show_unclassified)
         if image.size != (width, height):
             raise RuntimeError("Image dimensions do not match georeferencing")
         filename = refl_time.strftime("%Y%m%dT%H%M%SZ") + ".png"
         image_path = args.output or (Path(filename) if args.no_upload else temp / filename)
         image_path.parent.mkdir(parents=True, exist_ok=True)
         image.save(image_path, compress_level=4)
-        print(f"V213 PNG {image_path.stat().st_size / 1048576:.2f} MiB", flush=True)
+        print(f"V215 PNG {image_path.stat().st_size / 1048576:.2f} MiB", flush=True)
         key = "mrms_ptype/latest.png"
         metadata = {
             "schema": "spcoa-mrms-ptype-v1", "image_path": key,
             "frame_id": refl_time.strftime("%Y%m%dT%H%M%SZ"),
             "bounds": list(bbox), "width": width, "height": height,
             "mrms_valid_utc": refl_time.isoformat().replace("+00:00", "Z"),
-            "backend_version": "V213",
+            "backend_version": "V215",
             "ptype_gap_fill": fill_stats,
             "edge_sigma_pixels": args.edge_sigma,
             "hrrr_init_utc": hrrr_init.isoformat().replace("+00:00", "Z"),
@@ -468,10 +548,12 @@ def main():
             "hrrr_valid_utc": hrrr_time.isoformat().replace("+00:00", "Z"),
             "mrms_source": "NOAA MRMS MergedReflectivityQCComposite",
             "ptype_source": "Time-matched HRRR CRAIN/CSNOW/CICEP/CFRZR with distance-limited extrapolation and rain/snow smoothing",
-            "note": "All precipitation types are HRRR guidance or spatial estimates, not surface observations; unclassified echoes gray; observed composite reflectivity intensity unchanged; display edge opacity feathered; weak rain filtered separately; extrapolation may misclassify echoes",
+            "note": "All precipitation types are HRRR guidance or spatial estimates, not surface observations; unclassified echoes hidden by default (optional gray diagnostic); hidden echoes may be real precipitation; use regular radar for full coverage; observed composite reflectivity intensity unchanged; display edge opacity feathered; weak rain filtered separately; extrapolation may misclassify echoes",
             "units": "dBZ", "reflectivity_threshold_dbz": 5,
             "rain_min_dbz": args.rain_min_dbz,
             "rain_echo_pixels_filtered": rain_filtered,
+            "unclassified_display": args.unclassified,
+            "unclassified_echo_pixels_hidden": unknown_hidden,
             "displayed_counts_by_type": displayed_counts,
             "counts_by_type": {PTYPE_NAMES[k]: int((echo_mask(refl) & (types == k)).sum()) for k in range(5)},
             "generated_utc": now.isoformat().replace("+00:00", "Z"),
