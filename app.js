@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V215"; // Full CONUS MRMS with two-hour archive playback
+const SPCOA_VIEWER_BUILD = "V216"; // MRMS live refresh reliability
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -10844,7 +10844,11 @@ function spcoaRadarPlaybackPause(reason){
 }
 function spcoaRadarPlaybackStop(goLive=true){
     const a=spcoaRadarPlayback;
-    if(!a.active&&!a.loading)return;
+    if(!a.active&&!a.loading){
+        if(goLive && spcoaReadRadarPrefs().enabled && spcoaReadRadarPrefs().mode==="mrms_polar")void spcoaPolarPoll(true);
+        return;
+    }
+    const wasPolar=a.mode==="mrms_polar";
     a.token++;spcoaRadarPlaybackCancelTimer();
     a.controller?.abort();a.controller=null;
     a.active=false;a.playing=false;a.loading=false;a.queued=null;
@@ -10857,7 +10861,12 @@ function spcoaRadarPlaybackStop(goLive=true){
         spcoaL3Data=null;spcoaL3LastPoll=0;spcoaL3LastRequestedSite="";
     }
     spcoaRadarRemoveLayer();
-    if(goLive&&spcoaReadRadarPrefs().enabled)spcoaRadarSchedule(60);
+    if(goLive&&spcoaReadRadarPrefs().enabled){
+        if(wasPolar && spcoaReadRadarPrefs().mode==="mrms_polar"){
+            spcoaPolarLastPoll=0;
+            void spcoaPolarPoll(true);
+        }else spcoaRadarSchedule(60);
+    }
     spcoaRadarPlaybackSyncUi();
 }
 function spcoaRadarPlaybackFail(error){
@@ -11262,7 +11271,7 @@ async function spcoaRadarPlaybackPrepare(){
             await new Promise(resolve=>setTimeout(resolve,100));
         if(token!==a.token || !spcoaReadRadarPrefs().enabled || spcoaReadRadarPrefs().mode!==p.mode)return false;
         if(spcoaRadarLivePendingKey)throw new Error("Live radar is still updating; retry playback after it finishes");
-        if(p.mode==="mrms_polar"){spcoaPolarSerial++;spcoaPolarInFlight=null;}
+        if(p.mode==="mrms_polar"){spcoaPolarSerial++;spcoaPolarController?.abort();spcoaPolarInFlight=null;spcoaPolarController=null;}
         a.active=true;a.playing=false;a.frames=discovered.frames;a.index=0;
         a.mode=p.mode;a.site=discovered.site;a.relative=discovered.relative;
         a.relativeEpoch=a.relative?Math.floor(Date.now()/300000):0;
@@ -12055,6 +12064,7 @@ function spcoaMrmsRefresh(p){
    ========================================================================================= */
 const SPCOA_POLAR_LAYER_ID="spcoa-mrms-ptype-four-color";
 const SPCOA_POLAR_POLL_MS=60000;
+const SPCOA_POLAR_RETRY_MS=15000;
 const SPCOA_POLAR_COLORS=Object.freeze({
     rain:[[5,"#62fd4e"],[15,"#39cc28"],[25,"#1c6e15"],[35,"#f9cf22"],[45,"#f4741a"],[55,"#f42a1b"],[65,"#f924f1"]],
     snow:[[5,"#67eaf8"],[15,"#4dcbf5"],[25,"#3685d4"],[35,"#2f5bc0"],[45,"#2634a8"],[55,"#6760c2"],[65,"#9f7ed7"]],
@@ -12067,6 +12077,7 @@ const SPCOA_POLAR_CATEGORIES=[
 ];
 let spcoaPolarManifest=null,spcoaPolarImagePath=null,spcoaPolarLastPoll=0;
 let spcoaPolarInFlight=null,spcoaPolarSerial=0;
+let spcoaPolarLastSuccess=0,spcoaPolarLatestSeen=null,spcoaPolarController=null;
 // V207: use a dedicated transparent canvas, rather than a MapLibre image source.
 // Backend pixels are already in Web Mercator. At pitch=0 this affine projection
 // matches the map exactly, including changes in zoom, bearing and viewport size.
@@ -12137,6 +12148,11 @@ function spcoaPolarShowStatus(message,isError=false){
 }
 window.__SPCOA_MRMS_PTYPE_STATE=()=>({build:SPCOA_VIEWER_BUILD,prefs:spcoaReadRadarPrefs(),
     ready:spcoaPolarSourceReady(),error:spcoaPolarError,manifest:spcoaPolarManifest,
+    liveRefresh:{playbackActive:spcoaRadarPlayback.active,playing:spcoaRadarPlayback.playing,
+        tabHidden:document.hidden,inFlight:!!spcoaPolarInFlight,
+        lastPoll:spcoaPolarLastPoll?new Date(spcoaPolarLastPoll).toISOString():null,
+        lastSuccess:spcoaPolarLastSuccess?new Date(spcoaPolarLastSuccess).toISOString():null,
+        latestSeen:spcoaPolarLatestSeen},
     bitmap:spcoaPolarBitmap?{width:spcoaPolarBitmap.width,height:spcoaPolarBitmap.height}:null,
     canvas:spcoaPolarCanvas?{width:spcoaPolarCanvas.width,height:spcoaPolarCanvas.height,
         display:spcoaPolarCanvas.style.display,opacity:spcoaPolarCanvas.style.opacity}:null,
@@ -12196,6 +12212,8 @@ function spcoaPolarUpdateLegend(){
 }
 function spcoaPolarRemoveLayer(){
     spcoaPolarSerial++;
+    spcoaPolarController?.abort();spcoaPolarController=null;
+    spcoaPolarLastSuccess=0;spcoaPolarLatestSeen=null;
     if(map.getLayer(SPCOA_POLAR_LAYER_ID))map.removeLayer(SPCOA_POLAR_LAYER_ID);
     if(map.getSource(SPCOA_POLAR_LAYER_ID))map.removeSource(SPCOA_POLAR_LAYER_ID);
     spcoaPolarDropImage();spcoaPolarError="";spcoaPolarLastPoll=0;
@@ -12232,16 +12250,18 @@ function spcoaPolarValidManifest(payload,historical=false){
 function spcoaPolarSetOpacity(){
     if(spcoaPolarCanvas)spcoaPolarCanvas.style.opacity=String(spcoaReadRadarPrefs().opacity/100);
 }
-async function spcoaPolarPoll(){
-    if(spcoaRadarPlayback.active && spcoaRadarPlayback.mode==="mrms_polar")return;
+async function spcoaPolarPoll(force=false){
+    const prefs=spcoaReadRadarPrefs();
+    if(!prefs.enabled || prefs.mode!=="mrms_polar" || spcoaRadarPlayback.active)return;
     if(spcoaPolarInFlight)return spcoaPolarInFlight;
-    if(Date.now()-spcoaPolarLastPoll<SPCOA_POLAR_POLL_MS)return;
+    if(!force && Date.now()-spcoaPolarLastPoll<(spcoaPolarError?SPCOA_POLAR_RETRY_MS:SPCOA_POLAR_POLL_MS))return;
     spcoaPolarLastPoll=Date.now();
     const serial=spcoaPolarSerial;
     const active=()=>serial===spcoaPolarSerial && spcoaReadRadarPrefs().mode==="mrms_polar" && spcoaReadRadarPrefs().enabled && !spcoaRadarPlayback.active;
     const promise=(async()=>{
         let staged=null,stage="metadata";
         const controller=new AbortController();
+        spcoaPolarController=controller;
         const timer=setTimeout(()=>controller.abort(),60000);
         try{
             const response=await fetch(`${S3_BASE_URL}/mrms_ptype/latest.json?t=${Date.now()}`,
@@ -12249,6 +12269,7 @@ async function spcoaPolarPoll(){
             if(!response.ok)throw new Error("HTTP "+response.status+" for latest.json");
             const candidate=spcoaPolarValidManifest(await response.json());
             if(!active())return;
+            spcoaPolarLatestSeen=candidate.mrms_valid_utc;
             const frameKey=candidate.archive_path||candidate.image_path+"?v="+candidate.frame_id+"&g="+encodeURIComponent(candidate.generated_utc||"");
             if(frameKey!==spcoaPolarImagePath || !spcoaPolarBitmap){
                 stage="PNG";
@@ -12259,6 +12280,7 @@ async function spcoaPolarPoll(){
                 stage="PNG decode";
                 staged=await createImageBitmap(blob);
                 if(!active())return;
+                if(controller.signal.aborted)throw new DOMException("Request timed out","AbortError");
                 if(staged.width!==Number(candidate.width)||staged.height!==Number(candidate.height))
                     throw new Error("PNG dimensions do not match metadata");
                 spcoaPolarBitmap?.close?.();spcoaPolarBitmap=staged;staged=null;
@@ -12267,7 +12289,8 @@ async function spcoaPolarPoll(){
             spcoaPolarManifest=candidate;spcoaPolarError="";
             spcoaPolarUpdateLegend();
             stage="map draw";
-            spcoaPolarDraw();
+            if(!spcoaPolarDraw())throw new Error("Map canvas not ready");
+            spcoaPolarLastSuccess=Date.now();
             spcoaPolarShowStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
                 "; precipitation type guidance HRRR valid "+candidate.hrrr_valid_utc+
                 (candidate.ptype_gap_fill ? "; unclassified "+candidate.ptype_gap_fill.unclassified_after_pct+"% ("+(candidate.unclassified_display==="hide"?"hidden; use regular radar for all echoes":"gray")+"); rain/snow fill limit "+(candidate.ptype_gap_fill.max_fill_km===-1?"unlimited (test)":candidate.ptype_gap_fill.max_fill_km+" km") : ""));
@@ -12278,9 +12301,9 @@ async function spcoaPolarPoll(){
                     spcoaPolarDropImage();
                 spcoaPolarError=stage+": "+(error.name==="AbortError"?"request timed out":String(error.message||error));
                 spcoaPolarShowStatus("MRMS "+spcoaPolarError,true);
-                console.warn("SPCOA V215 four-type radar unavailable",stage,error);
+                console.warn("SPCOA V216 four-type radar unavailable",stage,error);
             }
-        }finally{clearTimeout(timer);staged?.close?.();}
+        }finally{clearTimeout(timer);staged?.close?.();if(spcoaPolarController===controller)spcoaPolarController=null;}
     })();
     spcoaPolarInFlight=promise;
     try{await promise;}finally{if(spcoaPolarInFlight===promise)spcoaPolarInFlight=null;}
@@ -12828,7 +12851,8 @@ document.addEventListener("visibilitychange",()=>{
     if(!document.hidden && spcoaRadarSelected() && !spcoaRadarPlayback.active){
         const p=spcoaReadRadarPrefs();
         if(p.mode==="single" || p.mode==="auto")spcoaL3LastPoll=0;
-        spcoaRadarSchedule(120);
+        if(p.mode==="mrms_polar")void spcoaPolarPoll(true);
+        else spcoaRadarSchedule(120);
     }
 });
 // MRMS WMS layer refresh is separate from the older 5-minute IEM mosaic.
@@ -12837,11 +12861,12 @@ window.setInterval(()=>{
     const p=spcoaReadRadarPrefs();
     if(p.enabled && p.mode==="mrms")spcoaRadarSchedule(50);
 },SPCOA_MRMS_REFRESH_MS);
+// V216: independent heartbeat; map movement cannot debounce away the live poll.
 window.setInterval(()=>{
-    if(!document.hidden && !spcoaRadarPlayback.active){
-        const p=spcoaReadRadarPrefs();if(p.enabled && p.mode==="mrms_polar")spcoaRadarSchedule(50);
-    }
-},SPCOA_POLAR_POLL_MS);
+    if(!document.hidden)void spcoaPolarPoll();
+},SPCOA_POLAR_RETRY_MS);
+window.addEventListener("online",()=>{if(!document.hidden)void spcoaPolarPoll(true);});
+window.__SPCOA_MRMS_REFRESH=()=>spcoaPolarPoll(true);
 // This is a separate 1-minute check; existing CONUS radar refresh remains 5-minute.
 window.setInterval(()=>{
     if(document.hidden || !spcoaRadarSelected() || spcoaRadarPlayback.active)return;
