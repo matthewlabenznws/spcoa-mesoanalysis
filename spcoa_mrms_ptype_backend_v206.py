@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V212: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
+"""V213: observed MRMS QC composite reflectivity colored by time-matched HRRR ptype.
 Uses the nearest available 15-minute HRRR valid time (max difference 30 min),
 newest cycle first for equally close times. No MRMS PrecipFlag classification.
 Nearby HRRR categories fill unclassified echoes within configurable limits.
@@ -162,8 +162,8 @@ def output_grid(bounds: tuple[float, float, float, float], width: int):
         raise ValueError("Invalid W/S/E/N bounding box")
     xmin, ymin, xmax, ymax = transform_bounds("EPSG:4326", "EPSG:3857", *bounds)
     height = max(128, round(width * (ymax - ymin) / (xmax - xmin)))
-    if height * width > 7_500_000:
-        raise ValueError("Output too large; keep width x height below 7.5 Mpx")
+    if width < 128 or width > 8192 or height > 8192 or height * width > 40_000_000:
+        raise ValueError("Output too large; keep each side <=8192 px and total <=40 Mpx")
     return from_bounds(xmin, ymin, xmax, ymax, width, height), width, height
 
 
@@ -245,7 +245,8 @@ def classify(refl: np.ndarray, hrrr: dict[str, np.ndarray], transform,
         # smaller limit to inferred ice. Never extrapolate outside coverage.
         distance, indices = distance_transform_edt(raw == 0, sampling=sampling,
                                                   return_indices=True)
-        km = distance * ground_scale
+        distance *= ground_scale
+        km = distance
         nearest = raw[tuple(indices)]
         within = np.ones(refl.shape, dtype=bool) if max_fill_km == -1 else km <= max_fill_km
         eligible = (raw == 0) & coverage & within & ((nearest <= 2) | (km <= ice_fill_km))
@@ -258,7 +259,8 @@ def classify(refl: np.ndarray, hrrr: dict[str, np.ndarray], transform,
         if np.any(liquid_snow) and np.any((extended == 0) & coverage):
             distance, indices = distance_transform_edt(~liquid_snow, sampling=sampling,
                                                       return_indices=True)
-            km = distance * ground_scale
+            distance *= ground_scale
+            km = distance
             within = np.ones(refl.shape, dtype=bool) if max_fill_km == -1 else km <= max_fill_km
             eligible = (extended == 0) & coverage & within
             extended[eligible] = raw[tuple(indices)][eligible]
@@ -393,9 +395,9 @@ def main():
     ap.add_argument("--demo", action="store_true", help="Generate synthetic preview only; NEVER uploads")
     ap.add_argument("--no-upload", action="store_true", help="Download/compose live fields without S3 upload")
     ap.add_argument("--output", type=Path, help="Save PNG to this path (always available in --demo)")
-    ap.add_argument("--bounds", nargs=4, type=float, default=[-111, 36.5, -92, 49],
+    ap.add_argument("--bounds", nargs=4, type=float, default=[-125, 24, -66, 50],
                     metavar=("WEST", "SOUTH", "EAST", "NORTH"))
-    ap.add_argument("--width", type=int, default=2600)
+    ap.add_argument("--width", type=int, default=8000)
     ap.add_argument("--max-fill-km", type=float, default=150.0,
                     help="Rain/snow extrapolation radius, approx ground km; -1 unlimited test, 0 off")
     ap.add_argument("--ice-fill-km", type=float, default=15.0,
@@ -419,6 +421,7 @@ def main():
     now = datetime.now(UTC)
     bbox = tuple(args.bounds)
     transform, width, height = output_grid(bbox, args.width)
+    print(f"V213 domain W/S/E/N={bbox}; output {width} x {height} ({width*height/1e6:.2f} Mpx)", flush=True)
     with tempfile.TemporaryDirectory(prefix="spcoa_mrms_") as temp:
         temp = Path(temp)
         refl_time, refl_url = discover_mrms(now)
@@ -429,14 +432,15 @@ def main():
         flags = load_hrrr_flags(hrrr_path, transform, width, height)
         types, fill_stats = classify(refl, flags, transform, args.max_fill_km,
                                      args.ice_fill_km, args.ptype_sigma)
-        print("\n=== V212 PTYPE GAP FILL DIAGNOSTICS ===", flush=True)
+        print("\n=== V213 PTYPE GAP FILL DIAGNOSTICS ===", flush=True)
         print(json.dumps(fill_stats, indent=2), flush=True)
         print("=== END GAP FILL DIAGNOSTICS ===\n", flush=True)
         report_ptype_diagnostics(refl, flags, types, transform, refl_time, hrrr_init, hrrr_time)
+        del flags  # release four full-domain float32 arrays before PNG rendering
         visible = display_mask(refl, types, args.rain_min_dbz)
         displayed_counts = {PTYPE_NAMES[k]: int((visible & (types == k)).sum()) for k in range(5)}
         rain_filtered = int((echo_mask(refl) & (types == 1) & ~visible).sum())
-        print("=== V212 DISPLAY FILTER DIAGNOSTICS ===", flush=True)
+        print("=== V213 DISPLAY FILTER DIAGNOSTICS ===", flush=True)
         print(json.dumps({"rain_min_dbz": args.rain_min_dbz, "other_min_dbz": 5,
                           "rain_echo_pixels_filtered": rain_filtered,
                           "displayed_pixels_by_type": displayed_counts}, indent=2), flush=True)
@@ -447,14 +451,15 @@ def main():
         filename = refl_time.strftime("%Y%m%dT%H%M%SZ") + ".png"
         image_path = args.output or (Path(filename) if args.no_upload else temp / filename)
         image_path.parent.mkdir(parents=True, exist_ok=True)
-        image.save(image_path, optimize=True)
+        image.save(image_path, compress_level=4)
+        print(f"V213 PNG {image_path.stat().st_size / 1048576:.2f} MiB", flush=True)
         key = "mrms_ptype/latest.png"
         metadata = {
             "schema": "spcoa-mrms-ptype-v1", "image_path": key,
             "frame_id": refl_time.strftime("%Y%m%dT%H%M%SZ"),
             "bounds": list(bbox), "width": width, "height": height,
             "mrms_valid_utc": refl_time.isoformat().replace("+00:00", "Z"),
-            "backend_version": "V212",
+            "backend_version": "V213",
             "ptype_gap_fill": fill_stats,
             "edge_sigma_pixels": args.edge_sigma,
             "hrrr_init_utc": hrrr_init.isoformat().replace("+00:00", "Z"),
