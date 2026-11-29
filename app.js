@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V210"; // MRMS four-type canvas; V209 and V210 metadata compatible
+const SPCOA_VIEWER_BUILD = "V211"; // MRMS four-type canvas; V209–V211 metadata compatible
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2778,7 +2778,7 @@ function spcoaInstallRadarControls() {
     const polarModeNote=document.createElement("div");
     polarModeNote.id="spcoa-polar-mode-note";
     polarModeNote.style.cssText="display:none;color:#b9d6e6;font-size:10px;line-height:1.5;padding:7px;border:1px solid #47647a;border-radius:4px;";
-    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance or spatial estimates, not direct surface observations. V210 fills nearby gaps and smooths rain/snow boundaries; V209 also supported. Animation/MP4 not yet supported.";
+    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. Gray = model unclassified. All types are model guidance or spatial estimates, not direct surface observations. V211 smooths rain/snow boundaries and radar edges. Gap filling may extrapolate far from model precipitation; verify against observations. V209 and V210 also supported. Animation/MP4 not yet supported.";
     panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,mrmsOptions,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
         opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
@@ -12021,7 +12021,7 @@ function spcoaPolarDraw(force=false){
     if(c.width!==bw)c.width=bw;if(c.height!==bh)c.height=bh;
     const ctx=c.getContext("2d"),sx=bw/w,sy=bh/h;
     ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,bw,bh);
-    ctx.imageSmoothingEnabled=false;
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
     ctx.setTransform((ne.x-nw.x)*sx/spcoaPolarBitmap.width,(ne.y-nw.y)*sy/spcoaPolarBitmap.width,
         (sw.x-nw.x)*sx/spcoaPolarBitmap.height,(sw.y-nw.y)*sy/spcoaPolarBitmap.height,nw.x*sx,nw.y*sy);
     ctx.drawImage(spcoaPolarBitmap,0,0);
@@ -12108,11 +12108,11 @@ function spcoaPolarRemoveLayer(){
     if(legend)legend.style.display="none";
 }
 function spcoaPolarValidManifest(payload){
-    if(!payload || !["V209","V210"].includes(payload.backend_version) || payload.schema!=="spcoa-mrms-ptype-v1" ||
+    if(!payload || !["V209","V210","V211"].includes(payload.backend_version) || payload.schema!=="spcoa-mrms-ptype-v1" ||
         typeof payload.image_path!=="string" ||
         payload.image_path!=="mrms_ptype/latest.png" ||
         !/^\d{8}T\d{6}Z$/.test(payload.frame_id))
-        throw new Error("MRMS ptype metadata missing or incompatible; requires V209 or V210 backend");
+        throw new Error("MRMS ptype metadata missing or incompatible; requires V209, V210 or V211 backend");
     const b=payload.bounds;
     if(!Array.isArray(b)||b.length!==4||b.some(v=>typeof v!=="number"||!Number.isFinite(v))||
         !(b[0]<b[2] && b[1]<b[3]) || b[0]<-180 || b[2]>180 || b[1]<-85 || b[3]>85)
@@ -12165,7 +12165,8 @@ async function spcoaPolarPoll(){
             stage="map draw";
             spcoaPolarDraw();
             spcoaPolarShowStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
-                "; precipitation type guidance HRRR valid "+candidate.hrrr_valid_utc);
+                "; precipitation type guidance HRRR valid "+candidate.hrrr_valid_utc+
+                (candidate.ptype_gap_fill ? "; unclassified "+candidate.ptype_gap_fill.unclassified_after_pct+"%; rain/snow fill limit "+(candidate.ptype_gap_fill.max_fill_km===-1?"unlimited (test)":candidate.ptype_gap_fill.max_fill_km+" km") : ""));
         }catch(error){
             if(active()){
                 if(/stale|too old|geographic bounds|incompatible/i.test(error.message)||
@@ -12173,7 +12174,7 @@ async function spcoaPolarPoll(){
                     spcoaPolarDropImage();
                 spcoaPolarError=stage+": "+(error.name==="AbortError"?"request timed out":String(error.message||error));
                 spcoaPolarShowStatus("MRMS "+spcoaPolarError,true);
-                console.warn("SPCOA V210 four-type radar unavailable",stage,error);
+                console.warn("SPCOA V211 four-type radar unavailable",stage,error);
             }
         }finally{clearTimeout(timer);staged?.close?.();}
     })();
