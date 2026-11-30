@@ -340,7 +340,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V220"; // Frame-synchronized radar playback slider
+const SPCOA_VIEWER_BUILD = "V221"; // Parameter sidebar redesign
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -3341,13 +3341,58 @@ function spcoaV122InstallParameterExplorer() {
     `;
     if (!document.getElementById(style.id)) document.head.appendChild(style);
 
+    // V221: presentation only; never move the original parameter controls.
+    const theme=document.createElement("style");theme.id="spcoa-v221-parameter-style";
+    theme.textContent=`
+      #sidebar #spcoa-v122-parameter-explorer{padding:10px;margin:9px 8px 12px;border:1px solid #4f83a8;border-radius:8px;background:#142838;box-shadow:inset 0 1px 0 #ffffff0c}
+      #sidebar #spcoa-v122-parameter-explorer .v122-heading{display:flex;align-items:center;gap:8px;background:#254c69;color:#f2f9ff;border:1px solid #4c789a;border-radius:5px;padding:10px 9px;margin:0 0 9px;font-size:14px;letter-spacing:.055em;text-transform:uppercase}
+      .v221-head-icon{font-size:16px;color:#a2d9ff;line-height:1}
+      .v221-head-count{margin-left:auto;white-space:nowrap;font-size:10px;letter-spacing:0;text-transform:none;font-weight:600;color:#cceaff}
+      #sidebar #spcoa-v122-parameter-explorer .v122-help{font-size:11px;color:#b4c9da;margin-bottom:8px}
+      #sidebar #spcoa-v122-parameter-explorer input[type=search]{height:35px;background:#0d1e2d;border-color:#507a98;color:#edf7ff}
+      #sidebar #spcoa-v122-parameter-explorer input[type=search]::placeholder{color:#a8bdcf}
+      #sidebar #spcoa-v122-parameter-explorer .v122-search-row{position:relative}
+      #sidebar #spcoa-v122-parameter-explorer .v122-search-row:before{content:'⌕';position:absolute;left:9px;top:5px;font-size:19px;color:#8ebcda;pointer-events:none}
+      #sidebar #spcoa-v122-parameter-explorer input[type=search]{padding-left:29px}
+      #sidebar #spcoa-v122-parameter-explorer select{height:31px;background:#132b3c;border-color:#3d607b}
+      #sidebar .v221-category{border:1px solid #37566f!important;border-radius:6px!important;margin:6px 8px!important;background:#142839!important;box-sizing:border-box;min-width:0}
+      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary){background:#244158!important;color:#edf7ff!important;font-weight:700!important;border-radius:5px!important;padding:9px 8px!important;box-sizing:border-box;min-width:0;border-left:3px solid #679dc3!important;cursor:pointer}
+      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary):hover{background:#2c506c!important}
+      #sidebar .v221-category.v221-has-active > :is(.cat-header,.cat-title,h3,summary){background:#285471!important;border-left-color:#9dd9ff!important}
+      #sidebar .v221-category-icon{display:inline-block;color:#9ed8ff;margin-right:7px;flex:none;pointer-events:none;font-size:14px}
+      #sidebar .v221-category-count{font-size:10px;font-weight:700;color:#c3e7ff;margin-left:7px;white-space:nowrap;pointer-events:none}
+      #sidebar .v221-category .cat-content{padding:4px 5px 6px;box-sizing:border-box}
+      #sidebar .v221-category .sub-head{color:#c7def0;font-weight:600}
+      #sidebar .v221-category .field-choice,#sidebar .v221-category label.v221-parameter-row{border-radius:4px;box-sizing:border-box;transition:none}
+      #sidebar .v221-category .field-choice:hover,#sidebar .v221-category label.v221-parameter-row:hover{background:#254258!important}
+      #sidebar .v221-category .field-choice.active,#sidebar .v221-category .v221-parameter-row.v221-selected-row{background:#28516f!important;color:#f4faff!important;box-shadow:inset 2px 0 #83d0ff;outline:1px solid #5687a8;outline-offset:-1px}
+      #sidebar .v221-category label.v221-parameter-row input[type=checkbox]{accent-color:#75c6fa}
+      #sidebar #spcoa-v221-active{border-top:1px solid #3a5b72;margin-top:10px;padding-top:9px}
+      #sidebar .v221-active-heading{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:12px;color:#dcefff;font-weight:700;margin-bottom:7px}
+      #sidebar #spcoa-v221-active .v221-clear-all,#sidebar #spcoa-v221-active .v221-remove,#sidebar #spcoa-v221-active .v221-jump{background:#1d384d;border:1px solid #42647e;border-radius:4px;color:#cce8fa;cursor:pointer;padding:3px 6px;min-width:0;line-height:1.3}
+      #sidebar #spcoa-v221-active button:hover{background:#315b77;color:white}
+      #sidebar #spcoa-v221-active .v221-clear-all:disabled{opacity:.5;cursor:default}
+      #sidebar .v221-active-list{display:grid;gap:5px;max-height:300px;overflow-y:auto;overscroll-behavior:contain}
+      #sidebar .v221-active-row{padding:6px 7px;border:1px solid #375b74;border-left:3px solid #78b9e4;background:#1b3549;border-radius:5px;min-width:0}
+      #sidebar .v221-active-line{display:flex;align-items:center;gap:5px;min-width:0}
+      #sidebar #spcoa-v221-active .v221-name{min-width:0;flex:1;text-align:left;background:none;border:0;color:#f1f8ff;padding:1px 0;overflow-wrap:anywhere;font-weight:600;font-size:11px}
+      #sidebar .v221-type{color:#afcadc;font-size:10px;white-space:nowrap}
+      #sidebar .v221-empty{font-size:11px;color:#a9bfce;padding:3px 0}
+      #sidebar .v221-style-line{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#c4d9e9;font-size:10px;margin-top:5px}
+      #sidebar #spcoa-v221-active input[type=range]{display:block;accent-color:#83cbf7;width:100%;height:17px;margin:0;padding:0;border:0;background:transparent;cursor:pointer}
+      #sidebar .v221-active-note{font-size:10px;color:#a9bfce;margin-top:6px}
+    `;if(!document.getElementById(theme.id))document.head.appendChild(theme);
     const heading = document.createElement("h3");
-    heading.className = "v122-heading"; heading.textContent = "Find a Parameter";
+    heading.className = "v122-heading";
+    const headIcon=document.createElement("span");headIcon.className="v221-head-icon";headIcon.textContent="▤";headIcon.setAttribute("aria-hidden","true");
+    const headLabel=document.createElement("span");headLabel.textContent="Parameters";
+    const headCount=document.createElement("span");headCount.className="v221-head-count";headCount.textContent="0 active";
+    heading.append(headIcon,headLabel,headCount);
     const help = document.createElement("p"); help.className="v122-help";
-    help.textContent = "Search filled fields, contours and vector overlays. Choose a result to apply it, or ⓘ to read about it.";
+    help.textContent = "Find filled fields, contours and vectors. Select a result to toggle it.";
     const searchRow=document.createElement("div");searchRow.className="v122-search-row";
     const input=document.createElement("input");
-    input.id="spcoa-v122-parameter-search";input.type="search";input.placeholder="e.g. SBCAPE, 500 mb RH, Q-vector";
+    input.id="spcoa-v122-parameter-search";input.type="search";input.placeholder="Find a parameter…";
     input.setAttribute("aria-label","Search weather parameters");input.autocomplete="off";input.spellcheck=false;
     const clear=document.createElement("button");clear.type="button";clear.className="v122-clear";
     clear.textContent="×";clear.title="Clear parameter search";clear.setAttribute("aria-label","Clear parameter search");
@@ -3366,7 +3411,17 @@ function spcoaV122InstallParameterExplorer() {
     results.setAttribute("role","list");results.setAttribute("aria-label","Matching parameters");
     const details=document.createElement("div");details.className="v122-details";details.hidden=true;
     details.setAttribute("role","status");
-    root.append(heading,help,searchRow,filters,count,results,details);
+    const activePanelUi=document.createElement("section");activePanelUi.id="spcoa-v221-active";activePanelUi.setAttribute("aria-label","Active parameters");
+    const activeHeading=document.createElement("div");activeHeading.className="v221-active-heading";
+    const activeTitle=document.createElement("span");activeTitle.textContent="Active Parameters";
+    const clearAll=document.createElement("button");clearAll.type="button";clearAll.className="v221-clear-all";clearAll.textContent="Clear All";
+    clearAll.title="Use existing Clear All (also clears radar and satellite)";
+    clearAll.addEventListener("click",()=>document.getElementById("clear-all")?.click());
+    activeHeading.append(activeTitle,clearAll);
+    const activeList=document.createElement("div");activeList.className="v221-active-list";
+    const activeNote=document.createElement("div");activeNote.className="v221-active-note";activeNote.textContent="Showing selected map panel · actions follow Parameter Scope.";
+    activePanelUi.append(activeHeading,activeList,activeNote);
+    root.append(heading,help,searchRow,filters,count,results,details,activePanelUi);
     const freshness=sidebar.querySelector("#spcoa-v120-data-status");
     if (freshness) freshness.insertAdjacentElement("afterend",root);
     else sidebar.prepend(root);
@@ -3376,10 +3431,112 @@ function spcoaV122InstallParameterExplorer() {
     root.addEventListener("change",e=>e.stopPropagation());
 
     let catalog=[]; let visible=[];
+    let activeSignature=null,activeStyleState=null,styleRows=new Map(),activeQueued=false;
+    const categoryIcons={"surface-category":"◉","thermo-category":"♨","upper-category":"▤","shear-category":"↗","composites-category":"ϟ","contour-category":"≋"};
+    const itemKey=item=>item.kind+":"+item.id;
+    function markCategories(){
+        for(const category of new Set(catalog.map(item=>item.category))){
+            if(!category || !Object.hasOwn(categoryIcons,category.id))continue;
+            category.classList.add("v221-category");
+            const header=category.querySelector(":scope > .cat-header, :scope > .cat-title, :scope > h3, :scope > summary");
+            if(!header)continue;
+            if(!header.querySelector(".v221-category-icon")){
+                const icon=document.createElement("span");icon.className="v221-category-icon";icon.textContent=categoryIcons[category.id];icon.setAttribute("aria-hidden","true");header.prepend(icon);
+            }
+            if(!header.querySelector(".v221-category-count")){
+                const n=document.createElement("span");n.className="v221-category-count";n.setAttribute("aria-hidden","true");header.append(n);
+            }
+        }
+        for(const item of catalog)item.row.classList.add("v221-parameter-row");
+    }
+    function currentStyle(item){
+        if(item.kind==="fill")return {type:"opacity",field:item.id,value:activeStyleState?.opacity?.[item.id]??100};
+        const field=activeStyleState?.contourCatalog?.find(c=>c.toggleId===item.id)?.field;
+        if(field && activeStyleState.contours?.some(c=>c.id===field))return {type:"thickness",field,value:activeStyleState.thickness?.[field]??1};
+        return null;
+    }
+    function submitStyle(action){
+        const apply=__MP_CHILD?window.__spcoaV159ApplyAction:window.__spcoaV159HostApplyAction;
+        if(typeof apply==="function")Promise.resolve(apply(action)).catch(error=>console.warn("SPCOA V221 style adjustment failed",error));
+    }
+    function itemName(item){
+        // Inline contour toggles often display only the word “Contours”.
+        if(/^contours?$/i.test(item.name)){
+            const descriptive=item.control.getAttribute("aria-label");
+            if(descriptive && !/^contours?$/i.test(descriptive))return descriptive.replace(/^Contours for /i,"");
+            const fill=item.row.closest(".level-row,.spcoa-v169-inline-contour-row,.spcoa-change-option-row")?.querySelector(".field-choice");
+            if(fill)return fill.textContent.trim();
+        }
+        return item.name;
+    }
+    function refreshActive(state){
+        if(state)activeStyleState=state;
+        const active=catalog.filter(item=>item.id!=="none" && item.control.isConnected && item.active());
+        const activeKeys=new Set(active.map(itemKey));
+        const perCategory=new Map();
+        for(const item of catalog){
+            const on=activeKeys.has(itemKey(item));
+            if(item.row.classList.contains("v221-selected-row")!==on)item.row.classList.toggle("v221-selected-row",on);
+            if(on)perCategory.set(item.category,(perCategory.get(item.category)||0)+1);
+        }
+        for(const category of sidebar.querySelectorAll(".v221-category")){
+            const n=perCategory.get(category)||0;
+            category.classList.toggle("v221-has-active",n>0);
+            const badge=category.querySelector(":scope > :is(.cat-header,.cat-title,h3,summary) > .v221-category-count");
+            const label=n?`${n} active`:"";if(badge&&badge.textContent!==label)badge.textContent=label;
+        }
+        const total=`${active.length} active`;if(headCount.textContent!==total)headCount.textContent=total;
+        clearAll.disabled=!document.getElementById("clear-all");
+        const sig=JSON.stringify(active.map(item=>[itemKey(item),itemName(item),currentStyle(item)?.type,currentStyle(item)?.field]));
+        if(sig!==activeSignature){
+            activeSignature=sig;styleRows=new Map();activeList.replaceChildren();
+            if(!active.length){const empty=document.createElement("div");empty.className="v221-empty";empty.textContent="No active parameters. Choose a field below.";activeList.append(empty);}
+            for(const item of active){
+                const key=itemKey(item),name=itemName(item),style=currentStyle(item);
+                const row=document.createElement("div");row.className="v221-active-row";
+                const line=document.createElement("div");line.className="v221-active-line";
+                const choose=document.createElement("button");choose.type="button";choose.className="v221-name";choose.textContent=name;choose.title="Go to "+name;
+                choose.addEventListener("click",()=>{const current=catalog.find(i=>itemKey(i)===key);if(current)goto(current.row,current.category);});
+                const kind=document.createElement("span");kind.className="v221-type";kind.textContent={fill:"Fill",contour:"Contour",vector:"Vector",overlay:"Overlay"}[item.kind];
+                const remove=document.createElement("button");remove.type="button";remove.className="v221-remove";remove.textContent="×";remove.title="Remove "+name;remove.setAttribute("aria-label","Remove "+name);
+                remove.addEventListener("click",()=>{
+                    const current=catalog.find(i=>itemKey(i)===key);if(!current||!current.active())return;
+                    if(!__MP_CHILD && typeof window.__spcoaV221RemoveActive==="function")void window.__spcoaV221RemoveActive(current.kind,current.id);
+                    else current.control.click();
+                    queueActive();
+                });
+                line.append(choose,kind,remove);row.append(line);
+                if(style){
+                    const bar=document.createElement("div");bar.className="v221-style-line";
+                    const title=document.createElement("span");title.textContent=style.type==="opacity"?"Opacity":"Line width";
+                    const amount=document.createElement("span");bar.append(title,amount);
+                    const range=document.createElement("input");range.type="range";
+                    const opacity=style.type==="opacity";range.min=opacity?"0":"0.5";range.max=opacity?"100":"4";range.step=opacity?"5":"0.25";
+                    range.setAttribute("aria-label",title.textContent+" of "+name);
+                    const format=v=>opacity?`${v}%`:`${Number(v).toFixed(2)}×`;
+                    range.value=String(style.value);amount.textContent=format(style.value);
+                    range.addEventListener("input",()=>{amount.textContent=format(range.value);});
+                    range.addEventListener("change",()=>submitStyle({type:style.type,field:style.field,value:Number(range.value)}));
+                    row.append(bar,range);styleRows.set(key,{range,amount,format});
+                }
+                activeList.append(row);
+            }
+            if(scope.value==="selected")render();
+        }
+        for(const item of active){const controls=styleRows.get(itemKey(item)),style=currentStyle(item);
+            if(!controls||!style||document.activeElement===controls.range)continue;
+            if(Number(controls.range.value)!==Number(style.value))controls.range.value=String(style.value);
+            const label=controls.format(style.value);if(controls.amount.textContent!==label)controls.amount.textContent=label;
+        }
+    }
+    function queueActive(){if(activeQueued)return;activeQueued=true;requestAnimationFrame(()=>{activeQueued=false;refreshActive();});}
+    sidebar.addEventListener("click",e=>{if(!root.contains(e.target))queueActive();});
+    sidebar.addEventListener("change",e=>{if(!root.contains(e.target))queueActive();});
     const normalize=value=>String(value||"").toLowerCase().normalize("NFKD")
         .replace(/[\u0300-\u036f]/g,"").replace(/[_–—-]/g," ").replace(/\s+/g," ").trim();
     function rebuild() {
         catalog=spcoaV122Catalog(sidebar,root);
+        markCategories();
         const current=jump.value;
         jump.replaceChildren();
         const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Jump to category…";
@@ -3400,6 +3557,9 @@ function spcoaV122InstallParameterExplorer() {
             const header=category?.querySelector(":scope > .cat-header, :scope > .cat-title");
             if(header && typeof header.click==="function") header.click();
             else content.style.display="block";
+        }
+        for(let ancestor=row?.parentElement;ancestor&&ancestor!==category;ancestor=ancestor.parentElement){
+            if(ancestor.tagName==="DETAILS")ancestor.open=true;
         }
         requestAnimationFrame(()=>{
             row?.scrollIntoView?.({block:"center",behavior:"smooth"});
@@ -3474,10 +3634,12 @@ function spcoaV122InstallParameterExplorer() {
                 node.matches?.(".field-choice, label, input[type='checkbox'], [id$='-category']") ||
                 node.querySelector?.(".field-choice, input[type='checkbox']")
             )));
-        if(added&&!queued){queued=true;requestAnimationFrame(()=>{queued=false;rebuild();render();});}
+        if(added&&!queued){queued=true;requestAnimationFrame(()=>{queued=false;rebuild();render();refreshActive();});}
     });
     observer.observe(sidebar,{childList:true,subtree:true});
     rebuild();render();
+    window.__spcoaV221RefreshActive=refreshActive;
+    refreshActive(window.__spcoaV159GetState?.());
     window.__spcoaV122Explorer={rebuild,refresh:render,count:()=>catalog.length};
 }
 
@@ -3863,6 +4025,7 @@ function spcoaV159InstallControls() {
     }
     function paint(state){
         if(!state)return;
+        window.__spcoaV221RefreshActive?.(state);
         const fields=state.primary&&state.primary!=='none'
             ?[state.primary,...(state.extras||[])]:[];
         const contourIds=(state.contours||[]).map(x=>x.id);
@@ -4926,6 +5089,20 @@ if (!__MP_CHILD) {
             return Promise.resolve(false);
         }
 
+        // V221 Remove is idempotent across All Panels: never toggle a field ON
+        // in a panel which did not have it selected.
+        window.__spcoaV221RemoveActive=async(kind,id)=>{
+            const work=parameterTargets().map(i=>{
+                const d=childDoc(i);if(!d)return;
+                if(kind==="fill"){
+                    const row=Array.from(d.querySelectorAll(".field-choice[data-field]")).find(el=>el.dataset.field===id);
+                    if(row?.classList.contains("active"))return clickChildField(id,i);
+                }else{
+                    const toggle=d.getElementById(id);if(toggle?.checked)toggle.click();
+                }
+            });
+            await Promise.allSettled(work);syncHostFromActiveChild();
+        };
         function broadcastTimelineControl(source, eventType) {
             for (let i = 0; i < layoutCount; i++) dispatchChildValue(source, i, eventType);
         }
@@ -4986,6 +5163,7 @@ if (!__MP_CHILD) {
                 host.classList.toggle("active", selected);
                 host.setAttribute("aria-pressed", String(selected));
             });
+            window.__spcoaV221RefreshActive?.();
             document.querySelectorAll("#drawing-toolbar .draw-tool[data-tool]").forEach(host => {
                 const child = d.querySelector(`.draw-tool[data-tool="${host.dataset.tool}"]`);
                 host.classList.toggle("active", !!child && child.classList.contains("active"));
@@ -10234,6 +10412,7 @@ function fitActiveLayersStrip() {
 }
 
 function updateActiveLayersStrip() {
+    window.__spcoaV221RefreshActive?.();
 
     if (!activeLayersText) {
         return;
