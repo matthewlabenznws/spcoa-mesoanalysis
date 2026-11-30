@@ -1,3 +1,4 @@
+/* V218: faster radar hold targets, bounded compressed radar caches, MRMS observation-only timestamps. */
 /* V189: 60-minute radar option; avoid blank transitions using frame staging and a rendered-frame handoff;
  * encode radar MP4s at a steady 15 fps while preserving the full map between radar times.
  * All V188 playback safeguards, above-fill radar, and existing site features remain. */
@@ -339,7 +340,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V217"; // Remove legacy MRMS beta and ECAPE map fill
+const SPCOA_VIEWER_BUILD = "V218"; // Faster radar playback; MRMS-only observation labels
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1900,7 +1901,28 @@ function spcoaRadarArchiveWmsTileCoordinates(z,x,y,stamp){
 // MapLibre tiles and the above-fill compositor. This avoids two expensive
 // per-pixel IEM color conversions for each archived animation frame.
 // Keep an independent copy: MapLibre may transfer/detach its ArrayBuffer.
-const spcoaRadarColoredPngBytes = new Map();
+// V218: byte- and count-bounded LRU for compressed immutable imagery only.
+// Keep decoded CONUS bitmaps limited to the current and incoming frame.
+function spcoaRadarCompressedCache(maxBytes,maxEntries){
+    const items=new Map();let bytes=0;
+    const size=value=>value.size??value.byteLength;
+    return {
+        get(key){const value=items.get(key);if(value!==undefined){items.delete(key);items.set(key,value);}return value;},
+        set(key,value){
+            const n=size(value);if(!Number.isFinite(n)||n<=0||n>maxBytes)return;
+            if(items.has(key)){bytes-=size(items.get(key));items.delete(key);}
+            while(items.size && (bytes+n>maxBytes||items.size>=maxEntries)){
+                const oldest=items.keys().next().value;bytes-=size(items.get(oldest));items.delete(oldest);
+            }
+            items.set(key,value);bytes+=n;
+        },
+        clear(){items.clear();bytes=0;},
+        stats(){return {entries:items.size,bytes,maxBytes,maxEntries};}
+    };
+}
+const spcoaRadarColoredPngBytes=spcoaRadarCompressedCache(24*1024*1024,384);
+const spcoaRadarN0bPngBytes=spcoaRadarCompressedCache(24*1024*1024,384);
+const spcoaRadarMrmsArchiveBlobs=spcoaRadarCompressedCache(64*1024*1024,32);
 async function spcoaRadarRecolorTileRequest(tileUrl,signal){
     const cached=spcoaRadarColoredPngBytes.get(tileUrl);
     if(cached)return cached.slice(0);
@@ -1944,9 +1966,7 @@ async function spcoaRadarRecolorTileRequest(tileUrl,signal){
             blob?resolve(blob):reject(new Error("Radar PNG encoding failed")),"image/png"));
     spcoaRadarRecoloredTileCount++;
     const bytes=await out.arrayBuffer();
-    // Bound memory even if an animation plays dozens of frames over time.
-    if(spcoaRadarColoredPngBytes.size>=96)
-        spcoaRadarColoredPngBytes.delete(spcoaRadarColoredPngBytes.keys().next().value);
+    // Keep compressed PNG copies bounded by byte size and LRU entry count.
     spcoaRadarColoredPngBytes.set(tileUrl,bytes.slice(0));
     return bytes;
 }
@@ -2481,6 +2501,12 @@ async function spcoaL3TileBytes(url,signal){
     const z=Number(match[1]),tx=Number(match[2]),ty=Number(match[3]),version=Number(match[4]);
     const data=spcoaL3Data;
     if(!data||data.version!==version)throw new Error("N0B scan changed while drawing");
+    if(signal?.aborted)throw new DOMException("Cancelled","AbortError");
+    // Immutable archive filename, not the transient protocol version, is
+    // the identity of a scan. Reuse numerical radar PNGs on subsequent loops.
+    const cacheKey=data.filename?`${data.site}|${data.filename}|${z}|${tx}|${ty}`:null;
+    const cached=cacheKey?spcoaRadarN0bPngBytes.get(cacheKey):null;
+    if(cached)return cached.slice(0);
     const scan=data.scan,size=SPCOA_L3_TILE_SIZE,n=2**z;
     const canvas=typeof OffscreenCanvas!=="undefined" ? new OffscreenCanvas(size,size)
         : document.createElement("canvas");
@@ -2532,7 +2558,10 @@ async function spcoaL3TileBytes(url,signal){
     const blob=canvas.convertToBlob ? await canvas.convertToBlob({type:"image/png"}) :
         await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("N0B PNG encoding failed")),"image/png"));
     spcoaL3TileCount++;
-    return blob.arrayBuffer();
+    const bytes=await blob.arrayBuffer();
+    if(signal?.aborted)throw new DOMException("Cancelled","AbortError");
+    if(cacheKey)spcoaRadarN0bPngBytes.set(cacheKey,bytes.slice(0));
+    return bytes;
 }
 function spcoaL3InstallProtocol(){
     if(typeof maplibregl.addProtocol!=="function")return;
@@ -2783,11 +2812,11 @@ function spcoaInstallRadarPlaybackControls(){
     duration.title="Radar history duration; 5-minute steps";
     duration.addEventListener("change",()=>spcoaRadarPlaybackUiCommand("duration",duration.value));
     const speed=document.createElement("select");speed.id="spcoa-radar-playback-speed";
-    // V195: Faster display targets. A new radar image is shown only after its tiles are ready.
-    for(const [value,name] of [["1200","Slow"],["500","Normal"],["220","Fast"],["100","Very Fast"]]){
+    // V218: shorter holds; never show a frame until the image is ready.
+    for(const [value,name] of [["800","Slow"],["250","Normal"],["100","Fast"],["40","Very Fast"]]){
         const option=document.createElement("option");option.value=value;option.textContent=name;speed.appendChild(option);
     }
-    speed.value="500";
+    speed.value="250";
     speed.addEventListener("change",()=>spcoaRadarPlaybackUiCommand("speed",speed.value));
     settings.append(document.createTextNode("History"),duration,document.createTextNode("Speed"),speed);
     const slider=document.createElement("input");
@@ -2876,7 +2905,7 @@ function spcoaRadarPlaybackSyncUi(){
     if(duration){duration.disabled=mrmsLiveOnly||!!state?.exporting;
         if(duration!==document.activeElement)duration.value=String(state?.duration||30);}
     if(speed){speed.disabled=mrmsLiveOnly||!!state?.exporting;
-        if(speed!==document.activeElement)speed.value=String(state?.speed||500);}
+        if(speed!==document.activeElement)speed.value=String(state?.speed||250);}
     // Do NOT disable saving just because an animation frame is loading.
     // The exporter safely waits for that in-flight transition to finish.
     if(exportLoops)exportLoops.disabled=mrmsLiveOnly||!!state?.exporting;
@@ -10718,7 +10747,7 @@ document.addEventListener("visibilitychange",()=>{
    ========================================================================================= */
 const SPCOA_RADAR_PLAYBACK_WMS="https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi";
 const spcoaRadarPlayback={active:false,playing:false,loading:false,exporting:false,frames:[],index:0,
-    duration:30,speed:500,mode:null,site:null,relative:false,relativeEpoch:0,
+    duration:30,speed:250,mode:null,site:null,relative:false,relativeEpoch:0,
     token:0,timer:null,controller:null,queued:null,cache:new Map(),displayedAt:0,
     refreshing:false,pendingHistory:null,lastHistoryCheck:0,historyEpoch:0,
     status:"Paused · Press Play to load recent frames",prefMode:null};
@@ -10738,7 +10767,7 @@ function spcoaRadarPlaybackState(){
 window.__spcoaRadarPlaybackState=spcoaRadarPlaybackState;
 function spcoaRadarPlaybackFrameLabel(frame){
     if(!frame)return "Time unavailable";
-    if(frame.polar)return "MRMS "+spcoaObsFormat(frame.time)+" · HRRR "+spcoaPolarFormatTime(frame.polar.hrrr_valid_utc);
+    if(frame.polar)return "MRMS valid "+spcoaObsFormat(frame.time);
     if(frame.time)return (frame.approximate?"Requested ~":"")+spcoaObsFormat(frame.time)+
         (frame.approximate?" (mosaic scan time unverified)":"");
     return frame.offset===0?"Latest mosaic (UTC time unverified)":
@@ -11043,6 +11072,14 @@ async function spcoaPolarDiscoverArchive(duration,signal=null){
 }
 // Stage one decoded frame at a time. Immutable PNGs can be reused by the
 // browser's HTTP cache; the prior on-screen bitmap stays visible until ready.
+async function spcoaPolarArchiveBlob(path,signal){
+    if(signal?.aborted)throw new DOMException("Cancelled","AbortError");
+    const cached=spcoaRadarMrmsArchiveBlobs.get(path);
+    if(cached)return cached;
+    const response=await fetch(`${S3_BASE_URL}/${path}`,{cache:"force-cache",mode:"cors",signal});
+    if(!response.ok)throw new Error("Archived MRMS PNG HTTP "+response.status);
+    return response.blob();
+}
 async function spcoaPolarPlaybackStage(frame,token){
     const a=spcoaRadarPlayback,p=spcoaReadRadarPrefs();
     const current=()=>a.active && a.mode==="mrms_polar" && token===a.token &&
@@ -11059,13 +11096,13 @@ async function spcoaPolarPlaybackStage(frame,token){
     const timer=setTimeout(()=>ctrl.abort(),60000);
     let bitmap=null;
     try{
-        const response=await fetch(`${S3_BASE_URL}/${path}`,
-            {cache:"force-cache",mode:"cors",signal:ctrl.signal});
-        if(!response.ok)throw new Error("Archived MRMS PNG HTTP "+response.status);
-        bitmap=await createImageBitmap(await response.blob());
+        const blob=await spcoaPolarArchiveBlob(path,ctrl.signal);
+        bitmap=await createImageBitmap(blob);
+        if(ctrl.signal.aborted)throw new DOMException("Archived MRMS image timed out","AbortError");
         if(!current())return false;
         if(bitmap.width!==Number(m.width)||bitmap.height!==Number(m.height))
             throw new Error("Archived MRMS PNG dimensions do not match metadata");
+        spcoaRadarMrmsArchiveBlobs.set(path,blob);
         // Download/decode immediately during the previous frame's hold time.
         if(a.playing&&!a.exporting){
             const hold=Math.max(0,a.displayedAt+a.speed-Date.now());
@@ -11082,7 +11119,7 @@ async function spcoaPolarPlaybackStage(frame,token){
         }
         bitmap=null;old?.close?.();spcoaPolarError="";
         spcoaPolarUpdateLegend();
-        spcoaPolarShowStatus("Archived MRMS "+m.mrms_valid_utc+" · HRRR valid "+m.hrrr_valid_utc);
+        spcoaPolarShowStatus("Archived MRMS valid "+spcoaPolarFormatTime(m.mrms_valid_utc));
         return true;
     }catch(e){
         if(e.name==="AbortError" && current())throw new Error("Archived MRMS image request timed out");
@@ -11277,7 +11314,7 @@ async function spcoaRadarPlaybackAction(action,value){
     if(a.exporting)return;
     if(action==="live"){spcoaRadarPlaybackStop(true);return;}
     if(action==="speed"){
-        a.speed=[100,220,500,1200].includes(+value)?+value:500;
+        a.speed=[40,100,250,800].includes(+value)?+value:250;
         return;
     }
     if(action==="duration"){
@@ -11584,12 +11621,11 @@ function spcoaRadarValidLabel(p,site,singleReady){
     if(!p.enabled)return "Radar: Off";
     if(spcoaRadarPlayback.active){
         if(spcoaRadarPlayback.mode==="mrms_polar")return spcoaPolarManifest && spcoaPolarSourceReady()?
-            "MRMS playback: "+spcoaPolarFormatTime(spcoaPolarManifest.mrms_valid_utc)+" · HRRR "+spcoaPolarFormatTime(spcoaPolarManifest.hrrr_valid_utc):"MRMS playback: loading";
+            "MRMS playback: "+spcoaPolarFormatTime(spcoaPolarManifest.mrms_valid_utc):"MRMS playback: loading";
         return "Radar playback: "+spcoaRadarPlaybackFrameLabel(spcoaRadarPlayback.frames[spcoaRadarPlayback.index]);
     }
     if(p.mode==="mrms_polar")return spcoaPolarManifest && spcoaPolarSourceReady()
-        ? "Radar valid: "+spcoaPolarFormatTime(spcoaPolarManifest.mrms_valid_utc)+
-          " (MRMS; HRRR valid "+spcoaPolarFormatTime(spcoaPolarManifest.hrrr_valid_utc)+")"
+        ? "MRMS valid: "+spcoaPolarFormatTime(spcoaPolarManifest.mrms_valid_utc)
         : "Radar: MRMS 4-type " + (spcoaPolarError || "loading image...");
     if(p.mode==="mrms")return "Radar: NOAA MRMS live · exact reflectivity and type image times unverified";
     if(p.mode!=="mosaic"){
@@ -12027,6 +12063,7 @@ window.__SPCOA_MRMS_PTYPE_STATE=()=>({build:SPCOA_VIEWER_BUILD,prefs:spcoaReadRa
         lastPoll:spcoaPolarLastPoll?new Date(spcoaPolarLastPoll).toISOString():null,
         lastSuccess:spcoaPolarLastSuccess?new Date(spcoaPolarLastSuccess).toISOString():null,
         latestSeen:spcoaPolarLatestSeen},
+    cache:spcoaRadarMrmsArchiveBlobs.stats(),
     bitmap:spcoaPolarBitmap?{width:spcoaPolarBitmap.width,height:spcoaPolarBitmap.height}:null,
     canvas:spcoaPolarCanvas?{width:spcoaPolarCanvas.width,height:spcoaPolarCanvas.height,
         display:spcoaPolarCanvas.style.display,opacity:spcoaPolarCanvas.style.opacity}:null,
@@ -12147,16 +12184,21 @@ async function spcoaPolarPoll(force=false){
             const frameKey=candidate.archive_path||candidate.image_path+"?v="+candidate.frame_id+"&g="+encodeURIComponent(candidate.generated_utc||"");
             if(frameKey!==spcoaPolarImagePath || !spcoaPolarBitmap){
                 stage="PNG";
-                const imageResponse=await fetch(`${S3_BASE_URL}/${frameKey}`,
-                    {cache:candidate.archive_path?"force-cache":"no-store",mode:"cors",signal:controller.signal});
-                if(!imageResponse.ok)throw new Error("HTTP "+imageResponse.status+" for latest.png");
-                const blob=await imageResponse.blob();
+                let blob;
+                if(candidate.archive_path)blob=await spcoaPolarArchiveBlob(frameKey,controller.signal);
+                else{
+                    const imageResponse=await fetch(`${S3_BASE_URL}/${frameKey}`,
+                        {cache:"no-store",mode:"cors",signal:controller.signal});
+                    if(!imageResponse.ok)throw new Error("HTTP "+imageResponse.status+" for latest.png");
+                    blob=await imageResponse.blob();
+                }
                 stage="PNG decode";
                 staged=await createImageBitmap(blob);
                 if(!active())return;
                 if(controller.signal.aborted)throw new DOMException("Request timed out","AbortError");
                 if(staged.width!==Number(candidate.width)||staged.height!==Number(candidate.height))
                     throw new Error("PNG dimensions do not match metadata");
+                if(candidate.archive_path)spcoaRadarMrmsArchiveBlobs.set(frameKey,blob);
                 spcoaPolarBitmap?.close?.();spcoaPolarBitmap=staged;staged=null;
                 spcoaPolarImagePath=frameKey;
             }
@@ -12165,8 +12207,7 @@ async function spcoaPolarPoll(force=false){
             stage="map draw";
             if(!spcoaPolarDraw())throw new Error("Map canvas not ready");
             spcoaPolarLastSuccess=Date.now();
-            spcoaPolarShowStatus("MRMS observed reflectivity "+candidate.mrms_valid_utc+
-                "; precipitation type guidance HRRR valid "+candidate.hrrr_valid_utc+
+            spcoaPolarShowStatus("MRMS observed reflectivity valid "+spcoaPolarFormatTime(candidate.mrms_valid_utc)+
                 (candidate.ptype_gap_fill ? "; unclassified "+candidate.ptype_gap_fill.unclassified_after_pct+"% ("+(candidate.unclassified_display==="hide"?"hidden; use regular radar for all echoes":"gray")+"); rain/snow fill limit "+(candidate.ptype_gap_fill.max_fill_km===-1?"unlimited (test)":candidate.ptype_gap_fill.max_fill_km+" km") : ""));
         }catch(error){
             if(active()){
@@ -26043,7 +26084,7 @@ function spcoaConciseObservationFooterItems() {
         const playbackFrame = playback.active ? playback.frames[playback.index] : null;
         if(playback.active && playback.mode==="mrms_polar"){
             const stamp=spcoaPolarManifest;
-            result.push({text:"MRMS 4-type reflectivity (archive) · "+(stamp?"MRMS valid "+spcoaPolarFormatTime(stamp.mrms_valid_utc)+" · HRRR valid "+spcoaPolarFormatTime(stamp.hrrr_valid_utc):"frame unavailable"),color:null});
+            result.push({text:"MRMS 4-type reflectivity (archive) · "+(stamp?"MRMS valid "+spcoaPolarFormatTime(stamp.mrms_valid_utc):"frame unavailable"),color:null});
             return result;
         }
         if (playbackFrame) {
@@ -26080,8 +26121,7 @@ function spcoaConciseObservationFooterItems() {
             if(radarPrefs.mode==="mrms_polar"){
                 const stamp=spcoaPolarManifest;
                 result.push({text:"MRMS 4-type reflectivity · "+
-                    (stamp ? "MRMS valid "+spcoaPolarFormatTime(stamp.mrms_valid_utc)+
-                        " · HRRR valid "+spcoaPolarFormatTime(stamp.hrrr_valid_utc)
+                    (stamp ? "MRMS valid "+spcoaPolarFormatTime(stamp.mrms_valid_utc)
                         : "frame not yet published"), color:null});
                 return result;
             }
