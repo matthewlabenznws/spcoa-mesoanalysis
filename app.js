@@ -343,7 +343,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V227"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V228"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1322,12 +1322,26 @@ function spcoaInstallV227MoistureControls(){
         }
     }
     if(shear){
+        // V228: keep Corfidi in the existing wind-barb list, before hodographs.
+        const meanLabel=document.getElementById('mean-wind-mu-lcl-el-toggle')?.closest('label');
+        const meanRow=meanLabel?.closest('.spcoa-v169-vector-row') || meanLabel;
+        const hodo=shear.querySelector('.spcoa-hodograph-controls');
+        let anchor=meanRow && shear.contains(meanRow) ? meanRow : null;
         for(const k of ['upshear','downshear']){
-            const id='corfidi-'+k+'-toggle';if(document.getElementById(id))continue;
-            const label=document.createElement('label');label.className='toggle-row';
-            const input=document.createElement('input');input.type='checkbox';input.id=id;
-            const text=document.createElement('span');text.className='barb-text';text.textContent='Corfidi '+k[0].toUpperCase()+k.slice(1);
-            label.append(input,text);shear.appendChild(label);
+            const id='corfidi-'+k+'-toggle';
+            let input=document.getElementById(id);
+            let label=input?.closest('label');
+            if(!label){
+                label=document.createElement('label');
+                label.className=meanLabel?.className || 'toggle-row';
+                if(!input){input=document.createElement('input');input.type='checkbox';input.id=id;}
+                const text=document.createElement('span');text.className='barb-text';text.textContent='Corfidi '+k[0].toUpperCase()+k.slice(1);
+                label.append(input,text);
+            }
+            if(anchor){anchor.insertAdjacentElement('afterend',label);}
+            else if(hodo){hodo.insertAdjacentElement('beforebegin',label);}
+            else {shear.appendChild(label);}
+            anchor=label;
         }
     }
 }
