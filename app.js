@@ -339,7 +339,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V216"; // MRMS live refresh reliability
+const SPCOA_VIEWER_BUILD = "V217"; // Remove legacy MRMS beta and ECAPE map fill
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -924,22 +924,14 @@ function installSpcoaStpDisplayControls() {
 installSpcoaCompositeContourToggles();
 installSpcoaStpDisplayControls();
 
-/* V36: Peters-labeled full-CONUS HRRR F00 Surface-Based ECAPE field, no index.html edit. */
-function installSpcoaEcapeFieldButton() {
-    const target = document.querySelector('#thermo-category .cat-content');
-    if (!target || target.querySelector('.field-choice[data-field="ecape"]')) return;
-    const existing = target.querySelector('.field-choice[data-field="sbcape"]');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'field-row field-choice';
-    btn.dataset.field = 'ecape';
-    btn.title = 'Surface-Based Entraining CAPE using the Peters et al. calculation, HRRR F00, native ~3-km grid';
-    btn.appendChild(document.createTextNode('Surface-Based ECAPE (Peters)'));
-    const node = existing?.closest('.level-row') || existing;
-    if (node) node.insertAdjacentElement('afterend',btn);
-    else target.appendChild(btn);
+/* V217: Remove ECAPE map fill in host AND child, including old HTML templates.
+ * Sounding-derived Peters ECAPE is independent and remains available. */
+function spcoaV217RemoveEcapeFill(){
+    const select=document.getElementById('field-select');
+    if(select?.value==='ecape')select.value='none';
+    document.querySelectorAll('.field-choice[data-field="ecape"], #field-select option[value="ecape"]').forEach(node=>node.remove());
 }
-installSpcoaEcapeFieldButton();
+spcoaV217RemoveEcapeFill();
 
 /* V202 — Cursor samples can be pinned by clicking the map and saved in PNGs.
  * Keep the HTML template unchanged and install the same hint in host/child.
@@ -2570,7 +2562,7 @@ function spcoaValidateRadarPrefs(value) {
     return {
         enabled: v.enabled === true,
         // Migrate older saved manual-NEXRAD selection to the remaining nearest-radar mode.
-        mode: v.mode === "single" ? "auto" : (["auto","mrms","mrms_polar"].includes(v.mode) ? v.mode : "mosaic"),
+        mode: v.mode === "single" ? "auto" : (["auto","mrms_polar"].includes(v.mode) ? v.mode : "mosaic"), // V217: old beta -> National Mosaic
         site: typeof v.site === "string" && /^K[A-Z0-9]{3}$/.test(v.site) ? v.site : "KLNX",
         opacity: Number.isFinite(Number(v.opacity))
             ? Math.max(0,Math.min(100,Math.round(Number(v.opacity)))) : 85,
@@ -2595,10 +2587,6 @@ function spcoaSyncRadarControls() {
     const pct=document.getElementById("spcoa-radar-opacity-pct");
     const aboveFills=document.getElementById("spcoa-radar-above-fills-toggle");
     const mrmsPlacementHint=document.getElementById("spcoa-radar-placement-hint");
-    const ptypeSection=document.getElementById("spcoa-mrms-ptype-options");
-    const ptypeToggle=document.getElementById("spcoa-mrms-ptype-enabled");
-    const ptypeSlider=document.getElementById("spcoa-mrms-ptype-opacity");
-    const ptypePct=document.getElementById("spcoa-mrms-ptype-pct");
     const polarHint=document.getElementById("spcoa-polar-mode-note");
     const mode=document.getElementById("spcoa-radar-mode");
     const site=document.getElementById("spcoa-radar-site");
@@ -2630,13 +2618,8 @@ function spcoaSyncRadarControls() {
     if(aboveFills){aboveFills.checked=p.mode==="mrms_polar" || p.aboveFills;aboveFills.disabled=!p.enabled || ["mrms","mrms_polar"].includes(p.mode);}
     if(mrmsPlacementHint)mrmsPlacementHint.textContent=p.mode==="mrms_polar"
         ? "Four-type MRMS is drawn above filled fields and below contours and geography."
-        : p.mode==="mrms" ? "MRMS beta: MapLibre-native layers below filled fields."
         : "Off: original V161 radar appearance. On: same radar source/colors above SPCOA fills, including playback (slightly more rendering work).";
-    if(ptypeSection)ptypeSection.style.display=p.mode==="mrms"?"flex":"none";
     if(polarHint)polarHint.style.display=p.mode==="mrms_polar"?"block":"none";
-    if(ptypeToggle)ptypeToggle.checked=p.ptypeEnabled;
-    if(ptypeSlider){ptypeSlider.value=p.ptypeOpacity;ptypeSlider.disabled=!p.enabled || !p.ptypeEnabled;}
-    if(ptypePct)ptypePct.textContent=p.ptypeOpacity+"%";
 }
 function spcoaSaveRadarPrefs(value,broadcast=true) {
     const previous=spcoaReadRadarPrefs();
@@ -2680,7 +2663,7 @@ function spcoaInstallRadarControls() {
     const heading=document.createElement("strong");
     heading.textContent="Weather Radar Observations";
     const description=document.createElement("div");
-    description.textContent="Select NEXRAD, a live NOAA MRMS blend, or a four-type intensity-colored MRMS + HRRR product.";
+    description.textContent="Select the National Mosaic, nearest NEXRAD, or four-type intensity-colored MRMS + HRRR radar.";
     description.style.cssText="font-size:10px;color:#b5cee0;line-height:1.5;";
     const toggleLabel=document.createElement("label");
     toggleLabel.style.cssText="display:flex;align-items:center;gap:7px;cursor:pointer;";
@@ -2695,7 +2678,7 @@ function spcoaInstallRadarControls() {
     const mode=document.createElement("select");
     mode.id="spcoa-radar-mode";
     mode.style.cssText="min-width:145px;max-width:60%;font-size:11px;";
-    for(const [value,title] of [["mosaic","National Mosaic"],["auto","Auto Nearest NEXRAD"],["mrms_polar","MRMS Reflectivity + Ptype (4-type)"],["mrms","MRMS Classification Overlay (Beta)"]]){
+    for(const [value,title] of [["mosaic","National Mosaic"],["auto","Auto Nearest NEXRAD"],["mrms_polar","MRMS Reflectivity + Ptype (4-type)"]]){
         const opt=document.createElement("option");opt.value=value;opt.textContent=title;mode.appendChild(opt);
     }
     modeLabel.appendChild(mode);
@@ -2748,46 +2731,16 @@ function spcoaInstallRadarControls() {
     radarValid.id="spcoa-radar-valid";
     radarValid.style.cssText="font-size:10px;color:#b5cee0;line-height:1.4;";
     radarValid.textContent="Radar valid: unavailable";
-    // V205: MRMS PrecipFlag/PCPN.TYP is categorical. Keep it distinct from dBZ.
-    // The two NOAA WMS rasters are displayed together; this is not yet a
-    // single numerical dBZ-by-hydrometeor-type calculation.
-    const mrmsOptions=document.createElement("div");
-    mrmsOptions.id="spcoa-mrms-ptype-options";
-    mrmsOptions.style.cssText="display:none;flex-direction:column;gap:6px;border:1px solid #34536a;border-radius:5px;padding:8px;";
-    const mrmsToggleLabel=document.createElement("label");
-    mrmsToggleLabel.style.cssText="display:flex;gap:7px;align-items:center;cursor:pointer;";
-    const mrmsToggle=document.createElement("input");
-    mrmsToggle.id="spcoa-mrms-ptype-enabled";
-    mrmsToggle.type="checkbox";
-    mrmsToggle.style.cssText="accent-color:#69baf5;";
-    mrmsToggleLabel.append(mrmsToggle,document.createTextNode("Overlay MRMS precipitation classification"));
-    const mrmsOpacityLabel=document.createElement("label");
-    mrmsOpacityLabel.htmlFor="spcoa-mrms-ptype-opacity";
-    mrmsOpacityLabel.style.cssText="display:flex;justify-content:space-between;gap:8px";
-    mrmsOpacityLabel.append(document.createTextNode("Classification opacity"));
-    const mrmsPct=document.createElement("span");mrmsPct.id="spcoa-mrms-ptype-pct";
-    mrmsOpacityLabel.appendChild(mrmsPct);
-    const mrmsOpacity=document.createElement("input");
-    mrmsOpacity.id="spcoa-mrms-ptype-opacity";mrmsOpacity.type="range";
-    mrmsOpacity.min="0";mrmsOpacity.max="100";mrmsOpacity.step="5";
-    mrmsOpacity.style.cssText="width:100%;accent-color:#69baf5;";
-    const mrmsNote=document.createElement("div");
-    mrmsNote.style.cssText="font-size:10px;color:#b5cee0;line-height:1.45";
-    mrmsNote.textContent="Experimental LIVE MRMS blend. Classification includes rain, snow, hail and rain regimes; it does NOT separately diagnose sleet or freezing rain. Time of individual images is not verified. MRMS playback / radar MP4 are not yet available.";
-    mrmsOptions.append(mrmsToggleLabel,mrmsOpacityLabel,mrmsOpacity,mrmsNote);
     const polarModeNote=document.createElement("div");
     polarModeNote.id="spcoa-polar-mode-note";
     polarModeNote.style.cssText="display:none;color:#b9d6e6;font-size:10px;line-height:1.5;padding:7px;border:1px solid #47647a;border-radius:4px;";
     polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. V214 hides unclassified echoes by default; older or diagnostic frames may show them in gray. Hidden echoes can represent real precipitation: use the National Mosaic for full radar coverage. All types are model guidance or spatial estimates, not direct surface observations. Full CONUS coverage, rain-only filtering and zoom-dependent interpolation retained. Gap filling may extrapolate far; verify against observations. Two-hour history and radar MP4 use the V215 archive; new frames accumulate after deployment.";
-    panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,mrmsOptions,polarModeNote,placementLabel,placementHint,radarValid);
+    panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
-        opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked,ptypeEnabled:mrmsToggle.checked,
-        ptypeOpacity:mrmsOpacity.value});
+        opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked});
     toggle.addEventListener("change",changed);
     mode.addEventListener("change",changed);
     placementToggle.addEventListener("change",changed);
-    mrmsToggle.addEventListener("change",changed);
-    mrmsOpacity.addEventListener("input",()=>{mrmsPct.textContent=mrmsOpacity.value+"%";changed();});
     opacity.addEventListener("input",()=>{pct.textContent=opacity.value+"%";changed();});
     const goes=document.getElementById("spcoa-goes-controls");
     if(goes?.parentElement)goes.insertAdjacentElement("afterend",panel);
@@ -3148,7 +3101,7 @@ function spcoaV120InstallStatusPanel() {
     const head=document.createElement('div');
     head.className='spcoa-v120-head';head.textContent='Data Valid Times (UTC)';
     root.appendChild(head);
-    for (const [key,label] of [['analysis','SPCOA Analysis'],['ecape','ECAPE'],['hodographs','Hodographs'],['soundings','Soundings']]) {
+    for (const [key,label] of [['analysis','SPCOA Analysis'],['hodographs','Hodographs'],['soundings','Soundings']]) {
         const row=document.createElement('div');row.className='spcoa-v120-row';
         const name=document.createElement('span');name.className='spcoa-v120-label';name.textContent=label;
         const value=document.createElement('span');value.id=`spcoa-v120-${key}`;
@@ -3339,7 +3292,7 @@ function spcoaV122InstallParameterExplorer() {
     help.textContent = "Search filled fields, contours and vector overlays. Choose a result to apply it, or ⓘ to read about it.";
     const searchRow=document.createElement("div");searchRow.className="v122-search-row";
     const input=document.createElement("input");
-    input.id="spcoa-v122-parameter-search";input.type="search";input.placeholder="e.g. ECAPE, 500 mb RH, Q-vector";
+    input.id="spcoa-v122-parameter-search";input.type="search";input.placeholder="e.g. SBCAPE, 500 mb RH, Q-vector";
     input.setAttribute("aria-label","Search weather parameters");input.autocomplete="off";input.spellcheck=false;
     const clear=document.createElement("button");clear.type="button";clear.className="v122-clear";
     clear.textContent="×";clear.title="Clear parameter search";clear.setAttribute("aria-label","Clear parameter search");
@@ -4895,6 +4848,7 @@ if (!__MP_CHILD) {
         // especially when clicking the same active field a second time.
         // Retain DOM click fallback for partially loaded/older child frames.
         function clickChildField(field, index = activePanel) {
+            if(field==="ecape")return Promise.resolve(false);
             const d = childDoc(index);
             if (!d) return Promise.resolve(false);
             const child = panels[index]?.frame?.contentWindow;
@@ -7120,13 +7074,6 @@ const WEATHER_FIELDS = {
     mucin: { name: "Most-Unstable CIN", shortName: "MUCIN", units: "J/kg", type: "cin" },
 
 
-    ecape: {
-        name: "Surface-Based ECAPE (Peters)",
-        shortName: "SBECAPE",
-        units: "J/kg",
-        type: "ecape"
-    },
-
     sbcape: {
         name: "Surface-Based CAPE",
         shortName: "SBCAPE",
@@ -7946,7 +7893,7 @@ function spcoaV120UpdateStatus() {
         spcoaV120TimelineError?'warn':(isLatest&&ageHours>4?'warn':'ok'),
         `Valid: ${runIdToIso(currentRun)}. Latest timeline check: ${spcoaV120LastTimelineCheck?new Date(spcoaV120LastTimelineCheck).toISOString():'not checked'}`);
     const statusParts=[currentRun,timelineState.latestRun,spcoaV120TimelineError];
-    for (const product of ['ecape','hodographs','soundings']) {
+    for (const product of ['hodographs','soundings']) {
         const record=spcoaV120ProductStates[product];
         const run=spcoaV120LatestVerified(product,currentRun);
         const checkedThisHour=record.analysisRun===currentRun;
@@ -8016,16 +7963,7 @@ async function spcoaProbeProductRun(product, run, force=false) {
     if (spcoaProductProbes.has(key)) return spcoaProductProbes.get(key);
     const task=(async()=>{
         try {
-            if (product==='ecape') {
-                const r=await fetch(`${S3_BASE_URL}/runs/${run}/ecape/metadata.json`, {cache:'no-store'});
-                if (!r.ok) {
-                    if (![403,404].includes(r.status))
-                        console.warn(`ECAPE archive ${run}: HTTP ${r.status}`);
-                    return false;
-                }
-                const meta=await r.json();
-                if (meta?.run!==run || meta?.native_horizontal_stride!==1 || meta.complete===false) return false;
-            } else if (product==='soundings') {
+            if (product==='soundings') {
                 // The sounding loader already validates run, completeness,
                 // native grid dimensions, binary format and schema.
                 await spcoaSndManifest(run);
@@ -8091,7 +8029,6 @@ async function spcoaRefreshIndependentProducts() {
     const analysisRun=currentRun;
     try {
         const products=[];
-        if (activeField==='ecape') products.push('ecape');
         if (hodoToggle?.checked) products.push('hodographs');
         if (SPCOA_SOUNDING.point && document.getElementById('spcoa-sounding-panel')?.style.display==='block')
             products.push('soundings');
@@ -8103,21 +8040,7 @@ async function spcoaRefreshIndependentProducts() {
             const after=spcoaProductRun(product,analysisRun);
             if (before===after && beforeVerified) return;
             console.info(`[SPCOA V119] ${product} ${before} -> ${after} (analysis ${analysisRun})`);
-            if (product==='ecape' && activeField==='ecape') {
-                delete fieldMetadata.ecape;
-                const bundle=await loadRunMetadata(analysisRun);
-                delete bundle.fields.ecape;
-                // Newer ECAPE data may have replaced a previous missing URL.
-                for (const run of [before,after]) {
-                    spcoaMissingProductMetadata.delete(`${run}:scalar:ecape`);
-                    runProductMetadataCache.delete(`${run}:scalar:ecape`);
-                }
-                if (analysisRun!==currentRun) return;
-                await spcoaEnsureCurrentMetadata('scalar','ecape');
-                invalidateNumericalRenders();
-                updateLegend();
-                void renderAll();
-            } else if (product==='hodographs' && hodoToggle?.checked) {
+            if (product==='hodographs' && hodoToggle?.checked) {
                 void refreshHodographsForRun();
             } else if (product==='soundings' && SPCOA_SOUNDING.point) {
                 spcoaSndRefreshForRun();
@@ -8316,7 +8239,6 @@ const SPCOA_TILE_CANCELLED = Symbol('spcoa-obsolete-tile-request');
 const spcoaActiveTileJobs = new Set();
 function spcoaRequiredRunsForSelection(targetRun) {
     const keep = new Set([targetRun]);
-    if (activeField==='ecape' || spcoaV159EffectiveExtras().includes('ecape')) keep.add(spcoaProductRun('ecape',targetRun));
     const chosen = selectedProductKeys();
     for (const field of [...chosen.scalar,...chosen.contours]) {
         const source = SPCOA_CHANGE_CONTOUR_FIELDS[field]?.sourceField || field;
@@ -8731,7 +8653,6 @@ function ensureFilledWindFieldOptions() {
 
     const fields = [
         ...Object.keys(SPCOA_CHANGE_FIELDS),
-        "ecape",
         "q_vector_divergence_925mb",
         "q_vector_divergence_850mb",
         "q_vector_divergence_700mb",
@@ -8873,6 +8794,7 @@ spcoaV159LoadSettings();
  * overlay. The same handler is used for Search and multi-panel host relay.
  */
 function spcoaV162SetPrimary(field){
+    if(field!=="none" && !WEATHER_FIELDS[field])return;
     if(fieldSelect){
         // Some dynamically added fields have buttons but no matching legacy
         // dropdown option. Ensure the existing onchange renderer sees them.
@@ -12000,13 +11922,6 @@ const SPCOA_MRMS_SPECS=Object.freeze([
     {id:SPCOA_MRMS_PTYPE_ID,product:"conus_pcpn_typ"}
 ]);
 let spcoaMrmsDisplayedBucket=-1;
-function spcoaMrmsWmsUrl(product,bucket){
-    const prefix="https://opengeo.ncep.noaa.gov/geoserver/conus/";
-    return prefix+product+"/ows?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap"+
-        "&LAYERS="+product+"&STYLES=&FORMAT=image%2Fpng&TRANSPARENT=TRUE"+
-        "&SRS=EPSG%3A3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}"+
-        "&spcoa_refresh="+bucket;
-}
 function spcoaMrmsRemoveLayers(){
     for(const spec of [...SPCOA_MRMS_SPECS].reverse()){
         if(map.getLayer(spec.id))map.removeLayer(spec.id);
@@ -12014,47 +11929,6 @@ function spcoaMrmsRemoveLayers(){
     }
     spcoaMrmsDisplayedBucket=-1;
 }
-function spcoaMrmsRefresh(p){
-    if(!p.enabled || p.mode!=="mrms")return;
-    spcoaPolarRemoveLayer();
-    // Transition cleanly from old IEM/NEXRAD sources to NOAA MRMS.
-    if(spcoaRadarActiveKey || map.getLayer(SPCOA_RADAR_LAYER_ID)){
-        spcoaRadarTopClear();
-        spcoaRadarRemoveLayer();
-    }
-    const bucket=Math.floor(Date.now()/SPCOA_MRMS_REFRESH_MS);
-    const changed=spcoaMrmsDisplayedBucket!==bucket;
-    const attribution='<a href="https://opengeo.ncep.noaa.gov/geoserver/www/index.html" target="_blank" rel="noopener noreferrer">NOAA NCEP MRMS</a>';
-    try{
-        for(const spec of SPCOA_MRMS_SPECS){
-            const url=spcoaMrmsWmsUrl(spec.product,bucket);
-            let source=map.getSource(spec.id);
-            if(!source){
-                map.addSource(spec.id,{type:"raster",tiles:[url],tileSize:256,scheme:"xyz",attribution});
-                source=map.getSource(spec.id);
-            }else if(changed && typeof source.setTiles==="function"){
-                source.setTiles([url]);
-            }
-            if(!map.getLayer(spec.id)){
-                map.addLayer({id:spec.id,type:"raster",source:spec.id,
-                    paint:{"raster-opacity":0,"raster-fade-duration":0}},spcoaRadarBeforeLayerId());
-            }
-        }
-        map.setPaintProperty(SPCOA_MRMS_REFLECTIVITY_ID,"raster-opacity",p.opacity/100);
-        map.setLayoutProperty(SPCOA_MRMS_PTYPE_ID,"visibility",p.ptypeEnabled?"visible":"none");
-        map.setPaintProperty(SPCOA_MRMS_PTYPE_ID,"raster-opacity",
-            (p.opacity/100)*(p.ptypeOpacity/100));
-        spcoaMrmsDisplayedBucket=bucket;
-        spcoaRadarSetValidText(p,null,false);
-        spcoaRadarStatus("NOAA MRMS LIVE: BREF.QCD reflectivity"+
-            (p.ptypeEnabled?" + PCPN.TYP classification overlay":"")+
-            "; source scan times not available via this display");
-    }catch(error){
-        spcoaRadarStatus("MRMS source failed: "+String(error.message||error));
-        console.warn("SPCOA V205 NOAA MRMS raster failed",error);
-    }
-}
-
 /* =========================================================================================
    V206 — FOUR-TYPE INTENSITY-COLORED MRMS REFLECTIVITY
    This is NOT the transparent NOAA PrecipFlag overlay from V205. A separate
@@ -12511,10 +12385,6 @@ function spcoaRadarRefresh(){
         spcoaPolarRefresh(p);
         return;
     }
-    if(p.mode==="mrms"){
-        spcoaMrmsRefresh(p);
-        return;
-    }
     if(spcoaPolarManifest || spcoaPolarInFlight || spcoaPolarError || map.getLayer(SPCOA_POLAR_LAYER_ID))spcoaPolarRemoveLayer();
     // Clear MRMS on an existing standard radar mode; never leave both on.
     if(map.getLayer(SPCOA_MRMS_REFLECTIVITY_ID) || map.getLayer(SPCOA_MRMS_PTYPE_ID))
@@ -12855,12 +12725,6 @@ document.addEventListener("visibilitychange",()=>{
         else spcoaRadarSchedule(120);
     }
 });
-// MRMS WMS layer refresh is separate from the older 5-minute IEM mosaic.
-window.setInterval(()=>{
-    if(document.hidden || spcoaRadarPlayback.active)return;
-    const p=spcoaReadRadarPrefs();
-    if(p.enabled && p.mode==="mrms")spcoaRadarSchedule(50);
-},SPCOA_MRMS_REFRESH_MS);
 // V216: independent heartbeat; map movement cannot debounce away the live poll.
 window.setInterval(()=>{
     if(!document.hidden)void spcoaPolarPoll();
@@ -13830,7 +13694,7 @@ function spcoaDerivedMetadata(kind, field) {
     return null;
 }
 async function spcoaLoadProductMetadata(runId, bundle, kind, field) {
-    if (!field || field === 'none') return null;
+    if (!field || field === 'none' || (kind==='scalar' && field==='ecape')) return null;
     const derived = spcoaDerivedMetadata(kind,field);
     if (derived) return derived;
     const notebookSource = kind === 'contour' ? SPCOA_NOTEBOOK_CONTOUR_SOURCES[field] : null;
@@ -13847,14 +13711,7 @@ async function spcoaLoadProductMetadata(runId, bundle, kind, field) {
     const store = kind === 'scalar' ? bundle.fields :
         kind === 'vector' ? bundle.vectors : bundle.contours;
     if (store[field]) return store[field];
-    // V119: ECAPE is published independently and may lag SPCOA by hours.
-    const knownEcape=spcoaProductRun('ecape',runId);
-    // Already verified a recent run? Use it immediately so the faster SPCOA
-    // timeline never waits on nine archive probes. Background polling will
-    // promote ECAPE as soon as its newer publication completes.
-    const sourceRun = kind==='scalar' && field==='ecape'
-        ? (spcoaProductVerified.ecape.has(knownEcape)
-            ? knownEcape : await spcoaResolveProductRun('ecape',runId)) : runId;
+    const sourceRun=runId;
     if (!sourceRun) return null;
     const id = `${sourceRun}:${kind}:${field}`;
     const missingUntil = spcoaMissingProductMetadata.get(id);
@@ -13866,13 +13723,10 @@ async function spcoaLoadProductMetadata(runId, bundle, kind, field) {
         return cached;
     }
     const path = kind === 'scalar'
-        ? (field === 'ecape' ? `runs/${sourceRun}/ecape/metadata.json` : `runs/${runId}/${field}/metadata.json`)
+        ? `runs/${runId}/${field}/metadata.json`
         : `runs/${runId}/overlays/${field}/metadata.json`;
     const task = (async () => {
         const meta = await fetchJSON(`${S3_BASE_URL}/${path}`);
-        if (field === 'ecape' && (meta?.run !== sourceRun || meta?.native_horizontal_stride !== 1 || meta.complete === false)) {
-            throw new Error(`ECAPE metadata does not match ${sourceRun}`);
-        }
         store[field] = meta;
         return meta;
     })();
@@ -24547,8 +24401,8 @@ if (fieldSelect) {
 
         async event => {
 
-            activeField =
-                event.target.value;
+            activeField = event.target.value === "none" || WEATHER_FIELDS[event.target.value] ? event.target.value : "none";
+            if(event.target.value!==activeField)event.target.value=activeField;
 
 
             scalarRenderGeneration++;
@@ -25152,9 +25006,8 @@ async function initialize() {
          */
         if (fieldSelect) {
 
-            activeField =
-                fieldSelect.value ||
-                "none";
+            activeField = WEATHER_FIELDS[fieldSelect.value] ? fieldSelect.value : "none";
+            fieldSelect.value=activeField;
 
         }
 
@@ -27207,7 +27060,10 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
                     if (Number.isFinite(Number(value))) el.value = String(value);
                 }
             }
-            if (typeof saved.field === "string") {
+            if(saved.field === "ecape"){
+                activeField="none";
+                if(fieldSelect)fieldSelect.value="none";
+            } else if (typeof saved.field === "string") {
                 const possible = Array.from(document.querySelectorAll(".field-choice"))
                     .find(row => row.dataset.field === saved.field);
                 if (saved.field === "none" || possible ||
@@ -27219,6 +27075,14 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             document.querySelectorAll("#sidebar .field-choice").forEach(row =>
                 row.classList.toggle("active", row.dataset.field === activeField));
             spcoaV159Extras=Array.isArray(saved.extraFills)?saved.extraFills.filter(x=>WEATHER_FIELDS[x]&&x!==activeField).slice(0,2):[];
+            if(saved.field === "ecape" && spcoaV159Extras.length){
+                activeField=spcoaV159Extras.shift();
+                if(fieldSelect){
+                    if(!Array.from(fieldSelect.options).some(o=>o.value===activeField))fieldSelect.add(new Option(WEATHER_FIELDS[activeField].name,activeField));
+                    fieldSelect.value=activeField;
+                }
+                document.querySelectorAll("#sidebar .field-choice").forEach(row=>row.classList.toggle("active",row.dataset.field===activeField));
+            }
             spcoaV159Opacity=Object.create(null);
             for(const [k,v] of Object.entries(saved.fillOpacity||{}))if(WEATHER_FIELDS[k]&&Number.isFinite(Number(v)))
                 spcoaV159Opacity[k]=Math.max(0,Math.min(100,Number(v)));
