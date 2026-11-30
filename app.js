@@ -343,7 +343,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V228"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V229"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1300,24 +1300,69 @@ function spcoaInstallV227MoistureControls(){
     const select=document.getElementById('field-select');
     const definitions=[{"field":"dewpoint_925mb","contour":"dewpoint_contours_925mb","toggle":"dewpoint-contours-925mb-toggle","name":"925 mb Dewpoint","group":"Dewpoint"},{"field":"dewpoint_850mb","contour":"dewpoint_contours_850mb","toggle":"dewpoint-contours-850mb-toggle","name":"850 mb Dewpoint","group":"Dewpoint"},{"field":"dewpoint_700mb","contour":"dewpoint_contours_700mb","toggle":"dewpoint-contours-700mb-toggle","name":"700 mb Dewpoint","group":"Dewpoint"},{"field":"thetae_925mb","contour":"thetae_contours_925mb","toggle":"thetae-contours-925mb-toggle","name":"925 mb Theta-e","group":"Equivalent Potential Temperature"},{"field":"thetae_850mb","contour":"thetae_contours_850mb","toggle":"thetae-contours-850mb-toggle","name":"850 mb Theta-e","group":"Equivalent Potential Temperature"},{"field":"thetae_700mb","contour":"thetae_contours_700mb","toggle":"thetae-contours-700mb-toggle","name":"700 mb Theta-e","group":"Equivalent Potential Temperature"}];
     if(upper){
+        // V229: use the native pressure-temperature markup/classes, not a
+        // custom wrapping flex row. Preserve the full product names separately.
+        const tempButton=upper.querySelector('.field-choice[data-field="temperature_925mb"]');
+        const tempRow=tempButton?.closest('.level-row');
+        const tempInput=document.getElementById('temperature-contours-925mb-toggle');
+        const tempLabel=tempInput?.closest('label');
+        const tempGroup=tempButton?.closest('details.subcat');
+        const tempSummary=tempGroup?.querySelector(':scope > summary');
+        const tempContent=tempGroup?.querySelector(':scope > .sub-content');
+        const groupLabels={'Dewpoint':'Dewpoint','Equivalent Potential Temperature':'Theta-e'};
+        let groupAnchor=tempGroup;
+        const groups=new Map();
         for(const d of definitions){
-            let group=Array.from(upper.querySelectorAll('details.subcat')).find(el=>el.querySelector(':scope > summary')?.textContent.trim()===d.group);
+            let group=groups.get(d.group);
             if(!group){
-                group=document.createElement('details');group.className='subcat';
-                const head=document.createElement('summary');head.className='sub-head';head.textContent=d.group;
-                const content=document.createElement('div');content.className='sub-content';group.append(head,content);upper.appendChild(group);
+                group=Array.from(upper.querySelectorAll('details.subcat')).find(el=>{
+                    const name=el.querySelector(':scope > summary')?.textContent.trim().toLowerCase();
+                    return name===d.group.toLowerCase() || name===groupLabels[d.group].toLowerCase();
+                });
+                if(!group){
+                    group=document.createElement('details');group.className=tempGroup?.className || 'subcat';
+                    const head=document.createElement('summary');head.className=tempSummary?.className || 'sub-head';
+                    const content=document.createElement('div');content.className=tempContent?.className || 'sub-content';
+                    group.append(head,content);
+                }
+                const head=group.querySelector(':scope > summary');
+                if(head){head.textContent=groupLabels[d.group];head.title=d.group;}
+                if(groupAnchor?.parentElement===upper)groupAnchor.insertAdjacentElement('afterend',group);
+                else if(!group.isConnected)upper.appendChild(group);
+                groupAnchor=group;groups.set(d.group,group);
             }
             const parent=group.querySelector(':scope > .sub-content');
             if(!parent)continue;
-            if(!sidebar.querySelector(`.field-choice[data-field="${d.field}"]`)){
-                const row=document.createElement('div');row.className='level-row';
-                row.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap;';
-                const btn=document.createElement('button');btn.type='button';btn.className='field-row field-choice';btn.dataset.field=d.field;
-                btn.style.flex='1 1 auto';const dot=document.createElement('span');dot.className='field-dot';btn.append(dot,document.createTextNode(d.name));row.appendChild(btn);
-                const label=document.createElement('label');label.className='toggle-row';label.style.cssText='display:flex;align-items:center;gap:4px;font-size:11px;';
-                const cb=document.createElement('input');cb.type='checkbox';cb.id=d.toggle;cb.setAttribute('aria-label',d.name+' Contours');
-                const txt=document.createElement('span');txt.className='barb-text';txt.textContent='Contours';label.append(cb,txt);row.appendChild(label);parent.appendChild(row);
-            }
+            const level=d.name.match(/^\d+ mb/)[0];
+            let btn=sidebar.querySelector(`.field-choice[data-field="${d.field}"]`);
+            let cb=document.getElementById(d.toggle);
+            let row=btn?.closest('.level-row');
+            if(!row){row=document.createElement('div');}
+            row.className=tempRow?.className || 'level-row';
+            row.style.cssText=tempRow?.style.cssText || '';
+            if(!tempRow){row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;';}
+            if(!btn){btn=document.createElement('button');}
+            btn.type='button';btn.className=tempButton?.className || 'field-row field-choice';
+            btn.classList.remove('active','v221-selected-row');
+            btn.style.cssText=tempButton?.style.cssText || '';
+            btn.dataset.field=d.field;btn.dataset.spcoaParameterName=d.name;
+            btn.title=`Display ${d.name} as filled shading`;btn.setAttribute('aria-label',d.name);
+            const dot=document.createElement('span');dot.className=tempButton?.querySelector('.field-dot')?.className || 'field-dot';
+            btn.replaceChildren(dot,document.createTextNode(level));
+            let label=cb?.closest('label');
+            if(!label)label=document.createElement('label');
+            label.className=tempLabel?.className || 'toggle-row';
+            label.style.cssText=tempLabel?.style.cssText || '';
+            if(!tempLabel)label.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:11px;';
+            if(!cb){cb=document.createElement('input');cb.type='checkbox';}
+            cb.id=d.toggle;cb.style.cssText=tempInput?.style.cssText || '';
+            cb.className=tempInput?.className || '';
+            cb.setAttribute('aria-label',d.name+' Contours');
+            label.title=`Toggle ${d.name} contour lines`;
+            if(tempLabel?.hasAttribute('for'))label.htmlFor=d.toggle;
+            const txt=document.createElement('span');txt.className=tempLabel?.querySelector('span')?.className || 'barb-text';
+            txt.textContent='Contours';label.replaceChildren(cb,txt);
+            row.replaceChildren(btn,label);parent.appendChild(row);
             if(select&&!select.querySelector(`option[value="${d.field}"]`)){const o=document.createElement('option');o.value=d.field;o.textContent=d.name;select.appendChild(o);}
         }
     }
@@ -3380,7 +3425,7 @@ function spcoaV122Catalog(sidebar, root) {
     }
     for (const row of sidebar.querySelectorAll(".cat-content .field-choice[data-field]")) {
         if (!row.closest(".cat-content") || root.contains(row)) continue;
-        const name = row.textContent?.trim() || row.dataset.field;
+        const name = row.dataset.spcoaParameterName || row.textContent?.trim() || row.dataset.field;
         put(row, row, "fill", row.dataset.field, name);
     }
     for (const input of sidebar.querySelectorAll('.cat-content input[type="checkbox"][id]')) {
@@ -3580,7 +3625,7 @@ function spcoaV122InstallParameterExplorer() {
             const descriptive=item.control.getAttribute("aria-label");
             if(descriptive && !/^contours?$/i.test(descriptive))return descriptive.replace(/^Contours for /i,"");
             const fill=item.row.closest(".level-row,.spcoa-v169-inline-contour-row,.spcoa-change-option-row")?.querySelector(".field-choice");
-            if(fill)return fill.textContent.trim();
+            if(fill)return fill.dataset.spcoaParameterName || fill.textContent.trim();
         }
         return item.name;
     }
