@@ -343,7 +343,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V229"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V231"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1298,7 +1298,7 @@ function spcoaInstallV227MoistureControls(){
     const upper=sidebar.querySelector('#upper-category .cat-content');
     const shear=sidebar.querySelector('#shear-category .cat-content');
     const select=document.getElementById('field-select');
-    const definitions=[{"field":"dewpoint_925mb","contour":"dewpoint_contours_925mb","toggle":"dewpoint-contours-925mb-toggle","name":"925 mb Dewpoint","group":"Dewpoint"},{"field":"dewpoint_850mb","contour":"dewpoint_contours_850mb","toggle":"dewpoint-contours-850mb-toggle","name":"850 mb Dewpoint","group":"Dewpoint"},{"field":"dewpoint_700mb","contour":"dewpoint_contours_700mb","toggle":"dewpoint-contours-700mb-toggle","name":"700 mb Dewpoint","group":"Dewpoint"},{"field":"thetae_925mb","contour":"thetae_contours_925mb","toggle":"thetae-contours-925mb-toggle","name":"925 mb Theta-e","group":"Equivalent Potential Temperature"},{"field":"thetae_850mb","contour":"thetae_contours_850mb","toggle":"thetae-contours-850mb-toggle","name":"850 mb Theta-e","group":"Equivalent Potential Temperature"},{"field":"thetae_700mb","contour":"thetae_contours_700mb","toggle":"thetae-contours-700mb-toggle","name":"700 mb Theta-e","group":"Equivalent Potential Temperature"}];
+    const definitions=[{"field":"dewpoint_925mb","name":"925 mb Dewpoint","group":"Dewpoint"},{"field":"dewpoint_850mb","name":"850 mb Dewpoint","group":"Dewpoint"},{"field":"dewpoint_700mb","name":"700 mb Dewpoint","group":"Dewpoint"},{"field":"thetae_925mb","contour":"thetae_contours_925mb","toggle":"thetae-contours-925mb-toggle","name":"925 mb Theta-e","group":"Equivalent Potential Temperature"},{"field":"thetae_850mb","contour":"thetae_contours_850mb","toggle":"thetae-contours-850mb-toggle","name":"850 mb Theta-e","group":"Equivalent Potential Temperature"},{"field":"thetae_700mb","contour":"thetae_contours_700mb","toggle":"thetae-contours-700mb-toggle","name":"700 mb Theta-e","group":"Equivalent Potential Temperature"}];
     if(upper){
         // V229: use the native pressure-temperature markup/classes, not a
         // custom wrapping flex row. Preserve the full product names separately.
@@ -1335,7 +1335,7 @@ function spcoaInstallV227MoistureControls(){
             if(!parent)continue;
             const level=d.name.match(/^\d+ mb/)[0];
             let btn=sidebar.querySelector(`.field-choice[data-field="${d.field}"]`);
-            let cb=document.getElementById(d.toggle);
+            let cb=d.toggle ? document.getElementById(d.toggle) : null;
             let row=btn?.closest('.level-row');
             if(!row){row=document.createElement('div');}
             row.className=tempRow?.className || 'level-row';
@@ -1349,20 +1349,29 @@ function spcoaInstallV227MoistureControls(){
             btn.title=`Display ${d.name} as filled shading`;btn.setAttribute('aria-label',d.name);
             const dot=document.createElement('span');dot.className=tempButton?.querySelector('.field-dot')?.className || 'field-dot';
             btn.replaceChildren(dot,document.createTextNode(level));
-            let label=cb?.closest('label');
-            if(!label)label=document.createElement('label');
-            label.className=tempLabel?.className || 'toggle-row';
-            label.style.cssText=tempLabel?.style.cssText || '';
-            if(!tempLabel)label.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:11px;';
-            if(!cb){cb=document.createElement('input');cb.type='checkbox';}
-            cb.id=d.toggle;cb.style.cssText=tempInput?.style.cssText || '';
-            cb.className=tempInput?.className || '';
-            cb.setAttribute('aria-label',d.name+' Contours');
-            label.title=`Toggle ${d.name} contour lines`;
-            if(tempLabel?.hasAttribute('for'))label.htmlFor=d.toggle;
-            const txt=document.createElement('span');txt.className=tempLabel?.querySelector('span')?.className || 'barb-text';
-            txt.textContent='Contours';label.replaceChildren(cb,txt);
-            row.replaceChildren(btn,label);parent.appendChild(row);
+            // V231: pressure dewpoint is a filled-field-only product.
+            if(d.toggle){
+                let label=cb?.closest('label');
+                if(!label)label=document.createElement('label');
+                label.className=tempLabel?.className || 'toggle-row';
+                label.style.cssText=tempLabel?.style.cssText || '';
+                if(!tempLabel)label.style.cssText='display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:11px;';
+                if(!cb){cb=document.createElement('input');cb.type='checkbox';}
+                cb.id=d.toggle;cb.style.cssText=tempInput?.style.cssText || '';
+                cb.className=tempInput?.className || '';
+                cb.setAttribute('aria-label',d.name+' Contours');
+                label.title=`Toggle ${d.name} contour lines`;
+                if(tempLabel?.hasAttribute('for'))label.htmlFor=d.toggle;
+                const txt=document.createElement('span');txt.className=tempLabel?.querySelector('span')?.className || 'barb-text';
+                txt.textContent='Contours';label.replaceChildren(cb,txt);
+                row.replaceChildren(btn,label);
+            }else{
+                row.style.display='grid';
+                row.style.gridTemplateColumns='minmax(0,1fr)';
+                btn.style.width='100%';
+                row.replaceChildren(btn);
+            }
+            parent.appendChild(row);
             if(select&&!select.querySelector(`option[value="${d.field}"]`)){const o=document.createElement('option');o.value=d.field;o.textContent=d.name;select.appendChild(o);}
         }
     }
@@ -7208,6 +7217,31 @@ const DEWPOINT_COLORS = [
 
 
 
+/* V230: dedicated upper-air dewpoint bins in Celsius.
+ * Reference ramp has 46 one-degree bins (-41 to 5 C) followed
+ * by 55 half-degree bins (5 to 32.5 C). Colors sampled from the
+ * supplied reference at cell centers; surface dewpoint is unchanged. */
+const PRESSURE_DEWPOINT_BOUNDS = [
+    ...Array.from({length: 47}, (_, i) => -41 + i),
+    ...Array.from({length: 55}, (_, i) => 5 + (i + 1) * 0.5)
+];
+const PRESSURE_DEWPOINT_COLORS = [
+    "#946e4f","#906c4e","#8d6a4d","#8a684c","#87664b","#83644a","#7f6249","#7c6047",
+    "#785e46","#755c45","#715a44","#6f5843","#6b5641","#675440","#64523f","#60503e",
+    "#5d4e3d","#594b3c","#56493b","#53473a","#4f4539","#4c4338","#484136","#4c4335",
+    "#544b3d","#5c5445","#645c4c","#6c6454","#746d5c","#7c7564","#847d6b","#8c8673",
+    "#948e7b","#9c9683","#a39f8a","#aba792","#b3af9a","#bbb8a2","#c3c0a9","#cbc8b1",
+    "#d3d1b9","#dbd9c1","#e3e1c8","#ebead0","#f3f2d8","#e7f5e6","#dcf1da","#cfecce",
+    "#c4e8c2","#b8e2b6","#addeaa","#a1d99d","#96d591","#8bd086","#80cc7a","#74c76d",
+    "#69c362","#42ad35","#3da331","#399a2d","#349029","#2f8724","#2b7d20","#26731c",
+    "#226a18","#1d6014","#195710","#144d0c","#6aa2ae","#6296a1","#598a94","#517e86",
+    "#497279","#40676d","#385b60","#2f4f53","#274445","#1f3838","#162c2b","#686699",
+    "#625f94","#5d588e","#575089","#514983","#4c427e","#463b79","#403473","#3a2c6e",
+    "#352568","#2f1d63","#704170","#754673","#794b74","#7e5076","#835577","#885a79",
+    "#8d5e7b","#92637c","#97687e","#9c6d7f","#a07281"
+];
+
+
 /* =========================================================================================
    THETA-E / RELATIVE HUMIDITY COLOR TABLES
    ========================================================================================= */
@@ -7925,9 +7959,6 @@ const SPCOA_NOTEBOOK_CONTOUR_PALETTES = Object.freeze({"sbcape_nb_contours":{"na
 const SPCOA_NOTEBOOK_CONTOUR_SOURCES = Object.freeze({"sbcape_nb_contours":{"kind":"scalar","field":"sbcape"},"mlcape_nb_contours":{"kind":"scalar","field":"mlcape"},"mucape_nb_contours":{"kind":"scalar","field":"mucape"},"mlcape_0_3km_nb_contours":{"kind":"scalar","field":"mlcape_0_3km"},"lapse_rate_700_500hPa_nb_contours":{"kind":"scalar","field":"lapse_rate_700_500hPa"},"lapse_rate_0_3km_nb_contours":{"kind":"scalar","field":"lapse_rate_0_3km"},"shear_0_1km_nb_contours":{"kind":"vector","field":"shear_0_1km"},"shear_0_3km_nb_contours":{"kind":"vector","field":"shear_0_3km"},"shear_0_6km_nb_contours":{"kind":"vector","field":"shear_0_6km"},"shear_0_8km_nb_contours":{"kind":"vector","field":"shear_0_8km"},"effective_shear_nb_contours":{"kind":"vector","field":"effective_shear"},"srwind_0_2km_nb_contours":{"kind":"vector","field":"srwind_0_2km"},"srwind_4_6km_nb_contours":{"kind":"vector","field":"srwind_4_6km"},"srwind_9_11km_nb_contours":{"kind":"vector","field":"srwind_9_11km"},"srh_eff_nb_contours":{"kind":"scalar","field":"srh_eff"},"ehi_0_1km_nb_contours":{"kind":"scalar","field":"ehi_0_1km"},"ehi_0_3km_nb_contours":{"kind":"scalar","field":"ehi_0_3km"}});
 
 const CONTOUR_FIELDS = {
-    dewpoint_contours_925mb: {"name":"925 mb Dewpoint Contours","shortName":"925 mb Dewpoint","units":"°C","interval":2,"minimum":-80,"maximum":40,"anchor":0,"colorScheme":"fixed","color":"#15803d","smoothGeometry":true,"smoothIterations":4,"contourSigma":3.0},
-    dewpoint_contours_850mb: {"name":"850 mb Dewpoint Contours","shortName":"850 mb Dewpoint","units":"°C","interval":2,"minimum":-80,"maximum":40,"anchor":0,"colorScheme":"fixed","color":"#15803d","smoothGeometry":true,"smoothIterations":4,"contourSigma":3.0},
-    dewpoint_contours_700mb: {"name":"700 mb Dewpoint Contours","shortName":"700 mb Dewpoint","units":"°C","interval":2,"minimum":-80,"maximum":40,"anchor":0,"colorScheme":"fixed","color":"#15803d","smoothGeometry":true,"smoothIterations":4,"contourSigma":3.0},
     thetae_contours_925mb: {"name":"925 mb Theta-e Contours","shortName":"925 mb Theta-e","units":"K","interval":4,"minimum":240,"maximum":420,"anchor":0,"colorScheme":"thetae","color":null,"smoothGeometry":true,"smoothIterations":4,"contourSigma":3.0},
     thetae_contours_850mb: {"name":"850 mb Theta-e Contours","shortName":"850 mb Theta-e","units":"K","interval":4,"minimum":240,"maximum":420,"anchor":0,"colorScheme":"thetae","color":null,"smoothGeometry":true,"smoothIterations":4,"contourSigma":3.0},
     thetae_contours_700mb: {"name":"700 mb Theta-e Contours","shortName":"700 mb Theta-e","units":"K","interval":4,"minimum":240,"maximum":420,"anchor":0,"colorScheme":"thetae","color":null,"smoothGeometry":true,"smoothIterations":4,"contourSigma":3.0},
@@ -8498,9 +8529,6 @@ let runMetadata = null;
 let activeField = "none";
 
 const activeOverlays = {
-    dewpoint_contours_925mb: false,
-    dewpoint_contours_850mb: false,
-    dewpoint_contours_700mb: false,
     thetae_contours_925mb: false,
     thetae_contours_850mb: false,
     thetae_contours_700mb: false,
@@ -10150,9 +10178,6 @@ const SPCOA_NOTEBOOK_NEW_CONTOUR_TOGGLES = Object.entries(SPCOA_NOTEBOOK_CONTOUR
     }));
 
 const THERMODYNAMIC_CONTOUR_OVERLAYS = [
-    {"field":"dewpoint_contours_925mb","stateKey":"dewpoint_contours_925mb","toggleId":"dewpoint-contours-925mb-toggle","label":"925 mb Dewpoint Contours"},
-    {"field":"dewpoint_contours_850mb","stateKey":"dewpoint_contours_850mb","toggleId":"dewpoint-contours-850mb-toggle","label":"850 mb Dewpoint Contours"},
-    {"field":"dewpoint_contours_700mb","stateKey":"dewpoint_contours_700mb","toggleId":"dewpoint-contours-700mb-toggle","label":"700 mb Dewpoint Contours"},
     {"field":"thetae_contours_925mb","stateKey":"thetae_contours_925mb","toggleId":"thetae-contours-925mb-toggle","label":"925 mb Theta-e Contours"},
     {"field":"thetae_contours_850mb","stateKey":"thetae_contours_850mb","toggleId":"thetae-contours-850mb-toggle","label":"850 mb Theta-e Contours"},
     {"field":"thetae_contours_700mb","stateKey":"thetae_contours_700mb","toggleId":"thetae-contours-700mb-toggle","label":"700 mb Theta-e Contours"},
@@ -16331,6 +16356,8 @@ const DEWPOINT_RGB =
         hexToRgb
     );
 
+const PRESSURE_DEWPOINT_RGB = PRESSURE_DEWPOINT_COLORS.map(hexToRgb);
+
 const TEMPERATURE_RGB =
     TEMPERATURE_COLORS.map(
         hexToRgb
@@ -16908,7 +16935,10 @@ function getFieldColor(
 
 
     if (definition.type === "pressure_dewpoint") {
-        return getDewpointColor(Math.max(-100,Math.min(120,value * 9 / 5 + 32)));
+        if (!Number.isFinite(value)) return null;
+        // O(1) lookup; cold and warm extremes retain the endpoint colors.
+        const index = value < 5 ? Math.floor(value + 41) : 46 + Math.floor((value - 5) * 2);
+        return PRESSURE_DEWPOINT_RGB[Math.max(0, Math.min(PRESSURE_DEWPOINT_RGB.length - 1, index))];
     }
 
     if (
@@ -22599,9 +22629,9 @@ function updateLegend() {
 
 
     else if (field.type === "pressure_dewpoint") {
-        const bounds=Array.from({length:DEWPOINT_COLORS.length+1},(_,i)=>(-41+i-32)*5/9);
-        drawProportionalColorLegend(DEWPOINT_COLORS,bounds);
-        renderProportionalLegendLabels([-40,-30,-20,-10,0,10,20,30],bounds);
+        // Equal-width color cells, with labels positioned by the actual bin boundaries.
+        drawColorLegend(PRESSURE_DEWPOINT_COLORS);
+        renderLegendLabels([-40,-30,-20,-10,0,10,20,30],PRESSURE_DEWPOINT_BOUNDS);
     }
 
     /* Surface dewpoint. */
