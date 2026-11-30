@@ -2012,6 +2012,27 @@ VECTOR_PRODUCTS = {
 # ==========================================================================================
 
 CONTOUR_PRODUCTS = {
+    # V226: native SPCOA dendritic growth zone depth, in meters.
+    # Preserve numerical depth for cursor sampling; use DCAPE-style smoothing
+    # of the sampled contour grid in the viewer, not a second native-grid blur.
+    "dgz_depth": {
+        "variable": "dgz_depth",
+        "name": "Dendritic Growth Zone Depth",
+        "short_name": "DGZ Depth",
+        "units": "m",
+        "source_units": "m",
+        "scale": 1.0,
+        "offset": 0.0,
+        "conversion": "identity",
+        "contour_interval": 100.0,
+        "contour_minimum": 100.0,
+        "contour_anchor": 0.0,
+        "contour_color": "#942fea",
+        "contour_color_scheme": "fixed",
+        "contour_labels": True,
+        "contour_label_color": "#942fea",
+    },
+
 
     # More strongly smoothed than filled CIN fields.
     "sbcin_contours": {
@@ -6666,6 +6687,8 @@ def prepare_contour_fields(
         # Convert to positive DCAPE magnitude.
         if field_key == "dcape":
             data = np.abs(data)
+        if field_key == "dgz_depth":
+            data = np.where(np.isfinite(data) & (data >= 0.0), data, np.nan).astype(np.float32)
 
 
         finite = np.isfinite(
