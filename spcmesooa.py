@@ -780,6 +780,92 @@ print(
 # ==========================================================================================
 
 SCALAR_PRODUCTS = {
+    # V227: pressure-level moisture and native Corfidi products.
+    'dewpoint_925mb': {'color_scheme': 'pressure_dewpoint',
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 40,
+     'display_minimum': -80,
+     'isobaric_pa': 92500.0,
+     'moisture_quantity': 'dewpoint',
+     'name': '925 mb Dewpoint',
+     'offset': -150,
+     'scale': 0.1,
+     'short_name': '925 mb Dewpoint',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': '°C'},
+    'dewpoint_850mb': {'color_scheme': 'pressure_dewpoint',
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 40,
+     'display_minimum': -80,
+     'isobaric_pa': 85000.0,
+     'moisture_quantity': 'dewpoint',
+     'name': '850 mb Dewpoint',
+     'offset': -150,
+     'scale': 0.1,
+     'short_name': '850 mb Dewpoint',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': '°C'},
+    'dewpoint_700mb': {'color_scheme': 'pressure_dewpoint',
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 40,
+     'display_minimum': -80,
+     'isobaric_pa': 70000.0,
+     'moisture_quantity': 'dewpoint',
+     'name': '700 mb Dewpoint',
+     'offset': -150,
+     'scale': 0.1,
+     'short_name': '700 mb Dewpoint',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': '°C'},
+    'thetae_925mb': {'color_scheme': 'thetae',
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 420,
+     'display_minimum': 240,
+     'isobaric_pa': 92500.0,
+     'moisture_quantity': 'thetae',
+     'name': '925 mb Theta-e',
+     'offset': 0,
+     'scale': 0.1,
+     'short_name': '925 mb Theta-e',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': 'K'},
+    'thetae_850mb': {'color_scheme': 'thetae',
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 420,
+     'display_minimum': 240,
+     'isobaric_pa': 85000.0,
+     'moisture_quantity': 'thetae',
+     'name': '850 mb Theta-e',
+     'offset': 0,
+     'scale': 0.1,
+     'short_name': '850 mb Theta-e',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': 'K'},
+    'thetae_700mb': {'color_scheme': 'thetae',
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 420,
+     'display_minimum': 240,
+     'isobaric_pa': 70000.0,
+     'moisture_quantity': 'thetae',
+     'name': '700 mb Theta-e',
+     'offset': 0,
+     'scale': 0.1,
+     'short_name': '700 mb Theta-e',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': 'K'},
+
     "snow_squall": {
         "variable": "snow_squall",
         "name": "Snow Squall Parameter",
@@ -1636,6 +1722,28 @@ for _qdiv_level in (925, 850, 700):
     }
 
 VECTOR_PRODUCTS = {
+    # V227: pressure-level moisture and native Corfidi products.
+    'corfidi_upshear': {'barb_color': 'black',
+     'conversion': 'mps_to_knots',
+     'name': 'Corfidi Upshear MCS Motion',
+     'offset': 0.0,
+     'scale': 0.1,
+     'short_name': 'Corfidi Upshear',
+     'source_units': 'm s-1',
+     'u_variable': 'mcs_upshear_u',
+     'units': 'kt',
+     'v_variable': 'mcs_upshear_v'},
+    'corfidi_downshear': {'barb_color': 'black',
+     'conversion': 'mps_to_knots',
+     'name': 'Corfidi Downshear MCS Motion',
+     'offset': 0.0,
+     'scale': 0.1,
+     'short_name': 'Corfidi Downshear',
+     'source_units': 'm s-1',
+     'u_variable': 'mcs_downshear_u',
+     'units': 'kt',
+     'v_variable': 'mcs_downshear_v'},
+
 
     # --------------------------------------------------------------------------------------
     # SURFACE WIND
@@ -2012,6 +2120,140 @@ VECTOR_PRODUCTS = {
 # ==========================================================================================
 
 CONTOUR_PRODUCTS = {
+    # V227: pressure-level moisture and native Corfidi products.
+    'dewpoint_contours_925mb': {'color_scheme': 'pressure_dewpoint',
+     'contour_anchor': 0.0,
+     'contour_color': '#15803d',
+     'contour_color_scheme': 'fixed',
+     'contour_interval': 2.0,
+     'contour_label_color': '#15803d',
+     'contour_labels': True,
+     'contour_maximum': 40.0,
+     'contour_minimum': -80.0,
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 40,
+     'display_minimum': -80,
+     'isobaric_pa': 92500.0,
+     'moisture_quantity': 'dewpoint',
+     'name': '925 mb Dewpoint Contours',
+     'offset': -150,
+     'scale': 0.1,
+     'short_name': '925 mb Dewpoint',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': '°C'},
+    'dewpoint_contours_850mb': {'color_scheme': 'pressure_dewpoint',
+     'contour_anchor': 0.0,
+     'contour_color': '#15803d',
+     'contour_color_scheme': 'fixed',
+     'contour_interval': 2.0,
+     'contour_label_color': '#15803d',
+     'contour_labels': True,
+     'contour_maximum': 40.0,
+     'contour_minimum': -80.0,
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 40,
+     'display_minimum': -80,
+     'isobaric_pa': 85000.0,
+     'moisture_quantity': 'dewpoint',
+     'name': '850 mb Dewpoint Contours',
+     'offset': -150,
+     'scale': 0.1,
+     'short_name': '850 mb Dewpoint',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': '°C'},
+    'dewpoint_contours_700mb': {'color_scheme': 'pressure_dewpoint',
+     'contour_anchor': 0.0,
+     'contour_color': '#15803d',
+     'contour_color_scheme': 'fixed',
+     'contour_interval': 2.0,
+     'contour_label_color': '#15803d',
+     'contour_labels': True,
+     'contour_maximum': 40.0,
+     'contour_minimum': -80.0,
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 40,
+     'display_minimum': -80,
+     'isobaric_pa': 70000.0,
+     'moisture_quantity': 'dewpoint',
+     'name': '700 mb Dewpoint Contours',
+     'offset': -150,
+     'scale': 0.1,
+     'short_name': '700 mb Dewpoint',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': '°C'},
+    'thetae_contours_925mb': {'color_scheme': 'thetae',
+     'contour_anchor': 0.0,
+     'contour_color': None,
+     'contour_color_scheme': 'thetae',
+     'contour_interval': 4.0,
+     'contour_label_color': None,
+     'contour_labels': True,
+     'contour_maximum': 420.0,
+     'contour_minimum': 240.0,
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 420,
+     'display_minimum': 240,
+     'isobaric_pa': 92500.0,
+     'moisture_quantity': 'thetae',
+     'name': '925 mb Theta-e Contours',
+     'offset': 0,
+     'scale': 0.1,
+     'short_name': '925 mb Theta-e',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': 'K'},
+    'thetae_contours_850mb': {'color_scheme': 'thetae',
+     'contour_anchor': 0.0,
+     'contour_color': None,
+     'contour_color_scheme': 'thetae',
+     'contour_interval': 4.0,
+     'contour_label_color': None,
+     'contour_labels': True,
+     'contour_maximum': 420.0,
+     'contour_minimum': 240.0,
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 420,
+     'display_minimum': 240,
+     'isobaric_pa': 85000.0,
+     'moisture_quantity': 'thetae',
+     'name': '850 mb Theta-e Contours',
+     'offset': 0,
+     'scale': 0.1,
+     'short_name': '850 mb Theta-e',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': 'K'},
+    'thetae_contours_700mb': {'color_scheme': 'thetae',
+     'contour_anchor': 0.0,
+     'contour_color': None,
+     'contour_color_scheme': 'thetae',
+     'contour_interval': 4.0,
+     'contour_label_color': None,
+     'contour_labels': True,
+     'contour_maximum': 420.0,
+     'contour_minimum': 240.0,
+     'conversion': 'derived',
+     'derived_type': 'pressure_moisture',
+     'display_maximum': 420,
+     'display_minimum': 240,
+     'isobaric_pa': 70000.0,
+     'moisture_quantity': 'thetae',
+     'name': '700 mb Theta-e Contours',
+     'offset': 0,
+     'scale': 0.1,
+     'short_name': '700 mb Theta-e',
+     'source_units': 'K, kg kg-1, Pa',
+     'source_variables': ['tmpk', 'mixr', 'pres_sfc'],
+     'units': 'K'},
+
     # V226: native SPCOA dendritic growth zone depth, in meters.
     # Preserve numerical depth for cursor sampling; use DCAPE-style smoothing
     # of the sampled contour grid in the viewer, not a second native-grid blur.
@@ -4180,11 +4422,13 @@ def get_source_grid(
 # slice/materialize it. This also makes future products cheaper when they reuse existing data.
 # ==========================================================================================
 
+_PRESSURE_MOISTURE_CACHE = {}
 _NATIVE_FIELD_CACHE = {}
 _SMOOTHED_PRESSURE_FIELD_CACHE = {}
 _SMOOTHED_SURFACE_FIELD_CACHE = {}
 
 def clear_field_caches():
+    _PRESSURE_MOISTURE_CACHE.clear()
     _NATIVE_FIELD_CACHE.clear()
     _SMOOTHED_PRESSURE_FIELD_CACHE.clear()
     _SMOOTHED_SURFACE_FIELD_CACHE.clear()
@@ -5092,6 +5336,39 @@ def calculate_thetae_bolton(temperature_k, dewpoint_k, pressure_pa):
     return np.where(valid, theta_e, np.nan).astype(np.float32)
 
 
+def calculate_pressure_moisture(ds, product):
+    """Native SPCOA mixing ratio -> liquid-water Td (C) and Bolton theta-e (K).
+    Exclude below-ground levels and invalid input; no arbitrary RH clipping.
+    Cache only the two final grids per pressure, shared by fill and contours.
+    """
+    pressure = float(product["isobaric_pa"])
+    if pressure not in _PRESSURE_MOISTURE_CACHE:
+        t = np.asarray(get_pressure_level_2d_field(ds, "tmpk", pressure), dtype=np.float64)
+        r = np.asarray(get_pressure_level_2d_field(ds, "mixr", pressure), dtype=np.float64)
+        ps = np.asarray(get_2d_field(ds, "pres_sfc"), dtype=np.float64)
+        ph = pressure / 100.0
+        valid = (np.isfinite(t) & (t > 150) & (t < 350) & np.isfinite(r)
+                 & (r >= 0) & (r < 0.1) & np.isfinite(ps) & (ps >= pressure))
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            e = r * ph / (0.622 + r)
+            log_e = np.log(e / 6.112)
+            td_c = 243.5 * log_e / (17.67 - log_e)
+            td_k = td_c + 273.15
+            # Bolton (1980) LCL temperature and equivalent potential temperature.
+            tlcl = 1.0 / (1.0 / (td_k - 56.0) + np.log(t / td_k) / 800.0) + 56.0
+            theta_l = t * (1000.0 / (ph - e))**0.2854 * (t / tlcl)**(0.28 * r)
+            te = theta_l * np.exp((3036.0 / tlcl - 1.78) * r * (1.0 + 0.448 * r))
+            # At exactly zero mixing ratio Td is undefined, but theta-e equals dry theta.
+            te = np.where(r == 0, t * (1000.0 / ph)**0.2854, te)
+        td_ok = valid & (e > 0) & (e < ph) & np.isfinite(td_c) & (td_k > 56.0)
+        te_ok = valid & np.isfinite(te) & ((r == 0) | td_ok)
+        _PRESSURE_MOISTURE_CACHE[pressure] = {
+            "dewpoint": np.where(td_ok, td_c, np.nan).astype(np.float32),
+            "thetae": np.where(te_ok, te, np.nan).astype(np.float32),
+        }
+    return _PRESSURE_MOISTURE_CACHE[pressure][product["moisture_quantity"]]
+
+
 def nan_gaussian_smooth(values, sigma):
     """NaN-aware Gaussian smoothing used for derived pressure-level diagnostics."""
     values = np.asarray(values, dtype=np.float64)
@@ -5728,6 +6005,9 @@ def prepare_scalar_fields(
         elif product.get("derived_type") == "petterssen_frontogenesis":
             data = calculate_signed_petterssen_frontogenesis(ds, product)
 
+        elif product.get("derived_type") == "pressure_moisture":
+            data = calculate_pressure_moisture(ds, product)
+
         # Derived pressure-level relative humidity.
         elif product.get("derived_type") == "pressure_rh":
             temperature = get_pressure_level_2d_field(
@@ -5888,6 +6168,8 @@ def prepare_scalar_fields(
 
         if product.get("derived_type") == "q_vector_forcing":
             print(f"    Variables: uwin / vwin / tmpk; isobaric: {product['isobaric_pa']:.0f} Pa")
+        elif product.get("derived_type") == "pressure_moisture":
+            print(f"    Variables: tmpk / mixr / pres_sfc; isobaric: {product['isobaric_pa']:.0f} Pa")
         elif product.get("derived_type") == "thetae_2m":
             print("    Variables: tmpk_2m / dwpk_2m / pres_sfc")
         elif product.get("derived_type") == "pressure_rh":
@@ -6405,6 +6687,9 @@ def prepare_contour_fields(
 
         elif product.get("derived_type") == "petterssen_layer_mean_frontogenesis":
             data = calculate_layer_mean_petterssen_frontogenesis(ds, product)
+
+        elif product.get("derived_type") == "pressure_moisture":
+            data = calculate_pressure_moisture(ds, product)
 
         elif field_key == "warm_cloud_depth":
 
