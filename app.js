@@ -1,4 +1,4 @@
-/* V218: faster radar hold targets, bounded compressed radar caches, MRMS observation-only timestamps. */
+/* V219: synchronize radar playback slider with each displayed frame; retain V218 cache, speed and MRMS-only timestamps. */
 /* V189: 60-minute radar option; avoid blank transitions using frame staging and a rendered-frame handoff;
  * encode radar MP4s at a steady 15 fps while preserving the full map between radar times.
  * All V188 playback safeguards, above-fill radar, and existing site features remain. */
@@ -340,7 +340,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V218"; // Faster radar playback; MRMS-only observation labels
+const SPCOA_VIEWER_BUILD = "V219"; // Frame-synchronized radar playback slider
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2875,6 +2875,13 @@ function spcoaRadarPlaybackUiCommand(action,value){
     spcoaRadarPlaybackSyncUi();
 }
 function spcoaRadarPlaybackSyncUi(){
+    // V219: the visible multi-panel controls belong to the host, not the child.
+    // Notify on each state change (including the completed image swap), even
+    // when the child has no playback controls of its own. The 650-ms polling
+    // interval remains a fallback, not the animation clock.
+    if(__MP_CHILD && window.parent!==window){
+        try{window.parent.__spcoaRadarPlaybackHostSync?.(window);}catch(_){}
+    }
     const root=document.getElementById("spcoa-radar-playback");
     if(!root)return;
     let state=null;
@@ -4383,6 +4390,10 @@ if (!__MP_CHILD) {
         window.__spcoaRadarPlaybackHostAction=(action,value)=>{
             try{return panels[activePanel]?.frame?.contentWindow?.__spcoaRadarPlaybackAction?.(action,value);}
             catch(error){console.warn("Active-panel radar playback failed",error);}
+        };
+        window.__spcoaRadarPlaybackHostSync=(source)=>{
+            if(panels[activePanel]?.frame?.contentWindow===source)
+                spcoaRadarPlaybackSyncUi();
         };
         window.__spcoaRadarPlaybackHostState=()=>{
             try{return panels[activePanel]?.frame?.contentWindow?.__spcoaRadarPlaybackState?.()||null;}
@@ -11176,6 +11187,13 @@ function spcoaRadarPlaybackApplyHistory(discovered,epoch){
     if(a.loading){a.pendingHistory={discovered,epoch};return true;}
     const shownId=spcoaRadarPlaybackObservationId(a.frames[a.index]);
     const matching=newIds.indexOf(shownId);
+    // If an old scan expires while it is displayed, defer reindexing until
+    // a subsequent displayed scan is also present in the refreshed archive.
+    // This prevents the slider claiming that a different scan is visible.
+    if(!discovered.relative && shownId && matching<0 && oldIds.some(id=>newIds.includes(id))){
+        a.pendingHistory={discovered,epoch};
+        return true;
+    }
     // Preserve the physical on-screen image and its location in the timeline
     // if the displayed scan still belongs to the rolling history window.
     a.frames=next;a.relative=discovered.relative;a.relativeEpoch=nextRelativeEpoch;
@@ -11276,7 +11294,9 @@ async function spcoaRadarPlaybackShow(index){
         if(!ready||token!==a.token)return;
         a.index=nextIndex;
         a.displayedAt=Date.now();
-        if(a.mode==="mrms_polar")spcoaRadarSetValidText(spcoaReadRadarPrefs(),null,true);
+        // The non-MRMS staging path also sets its label before index commits.
+        // Refresh all radar valid-time labels against the newly displayed index.
+        spcoaRadarSetValidText(spcoaReadRadarPrefs(),a.site,true);
         a.status=(a.playing?"Playing · ":"Paused · ")+
             spcoaRadarPlaybackFrameLabel(frame)+" · "+(a.index+1)+"/"+a.frames.length;
     }catch(e){
@@ -11346,7 +11366,7 @@ async function spcoaRadarPlaybackAction(action,value){
         // newly published scans without pressing Live or reloading the page.
         a.lastHistoryCheck=0;
     }
-    if(action==="step")a.playing=false;
+    if(action==="step"||action==="seek")a.playing=false;
     const index=action==="seek"?Math.max(0,Math.min(a.frames.length-1,Math.round(+value||0))):
         action==="step"?(a.index+(+value||0)+a.frames.length)%a.frames.length:a.index;
     spcoaRadarPlaybackCancelTimer();
