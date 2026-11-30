@@ -340,7 +340,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V221"; // Parameter sidebar redesign
+const SPCOA_VIEWER_BUILD = "V225"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -3341,12 +3341,12 @@ function spcoaV122InstallParameterExplorer() {
     `;
     if (!document.getElementById(style.id)) document.head.appendChild(style);
 
-    // V221: presentation only; never move the original parameter controls.
+    // V222: stronger category contrast and typography, without decorative icons.
+    // Presentation only; V223 groups existing category nodes without cloning controls.
     const theme=document.createElement("style");theme.id="spcoa-v221-parameter-style";
     theme.textContent=`
       #sidebar #spcoa-v122-parameter-explorer{padding:10px;margin:9px 8px 12px;border:1px solid #4f83a8;border-radius:8px;background:#142838;box-shadow:inset 0 1px 0 #ffffff0c}
       #sidebar #spcoa-v122-parameter-explorer .v122-heading{display:flex;align-items:center;gap:8px;background:#254c69;color:#f2f9ff;border:1px solid #4c789a;border-radius:5px;padding:10px 9px;margin:0 0 9px;font-size:14px;letter-spacing:.055em;text-transform:uppercase}
-      .v221-head-icon{font-size:16px;color:#a2d9ff;line-height:1}
       .v221-head-count{margin-left:auto;white-space:nowrap;font-size:10px;letter-spacing:0;text-transform:none;font-weight:600;color:#cceaff}
       #sidebar #spcoa-v122-parameter-explorer .v122-help{font-size:11px;color:#b4c9da;margin-bottom:8px}
       #sidebar #spcoa-v122-parameter-explorer input[type=search]{height:35px;background:#0d1e2d;border-color:#507a98;color:#edf7ff}
@@ -3355,12 +3355,16 @@ function spcoaV122InstallParameterExplorer() {
       #sidebar #spcoa-v122-parameter-explorer .v122-search-row:before{content:'⌕';position:absolute;left:9px;top:5px;font-size:19px;color:#8ebcda;pointer-events:none}
       #sidebar #spcoa-v122-parameter-explorer input[type=search]{padding-left:29px}
       #sidebar #spcoa-v122-parameter-explorer select{height:31px;background:#132b3c;border-color:#3d607b}
-      #sidebar .v221-category{border:1px solid #37566f!important;border-radius:6px!important;margin:6px 8px!important;background:#142839!important;box-sizing:border-box;min-width:0}
-      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary){background:#244158!important;color:#edf7ff!important;font-weight:700!important;border-radius:5px!important;padding:9px 8px!important;box-sizing:border-box;min-width:0;border-left:3px solid #679dc3!important;cursor:pointer}
-      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary):hover{background:#2c506c!important}
-      #sidebar .v221-category.v221-has-active > :is(.cat-header,.cat-title,h3,summary){background:#285471!important;border-left-color:#9dd9ff!important}
-      #sidebar .v221-category-icon{display:inline-block;color:#9ed8ff;margin-right:7px;flex:none;pointer-events:none;font-size:14px}
-      #sidebar .v221-category-count{font-size:10px;font-weight:700;color:#c3e7ff;margin-left:7px;white-space:nowrap;pointer-events:none}
+      #sidebar .v223-category-group{box-sizing:border-box;min-width:0;margin:9px 7px 13px;padding:5px;border:2px solid #8cc9ef;border-radius:10px;background:#0e2231;box-shadow:0 0 0 1px #345975,0 2px 7px #00000040;display:flow-root}
+      #sidebar .v223-category-group > .v221-category{margin:5px 0!important}
+      #sidebar .v221-category{border:1px solid #5b8eb4!important;border-radius:6px!important;margin:8px 7px!important;background:#142839!important;box-sizing:border-box;min-width:0}
+      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary){background:#315f83!important;color:#ffffff!important;font-size:13px!important;line-height:1.35!important;font-weight:800!important;letter-spacing:.035em!important;border-radius:5px!important;padding:11px 10px!important;min-height:44px;box-sizing:border-box;min-width:0;white-space:normal!important;border-left:4px solid #9ed4f7!important;box-shadow:inset 0 1px 0 #ffffff24,0 2px 4px #00000033;cursor:pointer}
+      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary):hover{background:#3b739a!important}
+      #sidebar .v221-category > :is(.cat-header,.cat-title,h3,summary):focus-visible{outline:2px solid #c4edff!important;outline-offset:-3px}
+      #sidebar .v221-category.v221-has-active > :is(.cat-header,.cat-title,h3,summary){background:#397aa6!important;border-left-color:#d0f1ff!important}
+      #sidebar .v221-category.v221-has-active > :is(.cat-header,.cat-title,h3,summary):hover{background:#4387b3!important}
+      #sidebar .v221-category-icon{display:none!important}
+      #sidebar .v221-category-count{font-size:10px;font-weight:700;letter-spacing:0;color:#ffffff;margin-left:6px;white-space:nowrap;pointer-events:none}
       #sidebar .v221-category .cat-content{padding:4px 5px 6px;box-sizing:border-box}
       #sidebar .v221-category .sub-head{color:#c7def0;font-weight:600}
       #sidebar .v221-category .field-choice,#sidebar .v221-category label.v221-parameter-row{border-radius:4px;box-sizing:border-box;transition:none}
@@ -3384,10 +3388,9 @@ function spcoaV122InstallParameterExplorer() {
     `;if(!document.getElementById(theme.id))document.head.appendChild(theme);
     const heading = document.createElement("h3");
     heading.className = "v122-heading";
-    const headIcon=document.createElement("span");headIcon.className="v221-head-icon";headIcon.textContent="▤";headIcon.setAttribute("aria-hidden","true");
     const headLabel=document.createElement("span");headLabel.textContent="Parameters";
     const headCount=document.createElement("span");headCount.className="v221-head-count";headCount.textContent="0 active";
-    heading.append(headIcon,headLabel,headCount);
+    heading.append(headLabel,headCount);
     const help = document.createElement("p"); help.className="v122-help";
     help.textContent = "Find filled fields, contours and vectors. Select a result to toggle it.";
     const searchRow=document.createElement("div");searchRow.className="v122-search-row";
@@ -3432,17 +3435,32 @@ function spcoaV122InstallParameterExplorer() {
 
     let catalog=[]; let visible=[];
     let activeSignature=null,activeStyleState=null,styleRows=new Map(),activeQueued=false;
-    const categoryIcons={"surface-category":"◉","thermo-category":"♨","upper-category":"▤","shear-category":"↗","composites-category":"ϟ","contour-category":"≋"};
+    const categoryIds=new Set(["surface-category","thermo-category","upper-category","shear-category","composites-category","contour-category"]);
+    // V223: group consecutive sibling categories in their existing DOM order.
+    // Do not move unrelated controls, recreate nodes, or change their event listeners.
+    // If a different HTML layout separates categories, frame each contiguous group.
+    const categoryNodes=Array.from(sidebar.querySelectorAll("[id$='-category']"))
+        .filter(el=>categoryIds.has(el.id)&&!el.closest(".v223-category-group"));
+    const categorySet=new Set(categoryNodes);
+    for(const first of categoryNodes){
+        if(first.closest(".v223-category-group"))continue;
+        const siblings=[first];
+        for(let next=first.nextElementSibling;next&&categorySet.has(next);next=next.nextElementSibling)siblings.push(next);
+        if(siblings.length<2)continue;
+        const frame=document.createElement("div");frame.className="v223-category-group";
+        frame.setAttribute("role","group");frame.setAttribute("aria-label","Parameter categories");
+        first.parentNode.insertBefore(frame,first);
+        for(const category of siblings)frame.appendChild(category);
+    }
     const itemKey=item=>item.kind+":"+item.id;
     function markCategories(){
         for(const category of new Set(catalog.map(item=>item.category))){
-            if(!category || !Object.hasOwn(categoryIcons,category.id))continue;
+            if(!category || !categoryIds.has(category.id))continue;
             category.classList.add("v221-category");
             const header=category.querySelector(":scope > .cat-header, :scope > .cat-title, :scope > h3, :scope > summary");
             if(!header)continue;
-            if(!header.querySelector(".v221-category-icon")){
-                const icon=document.createElement("span");icon.className="v221-category-icon";icon.textContent=categoryIcons[category.id];icon.setAttribute("aria-hidden","true");header.prepend(icon);
-            }
+            // Remove decorative category glyphs; retain native disclosure arrows.
+            header.querySelectorAll(".v221-category-icon").forEach(icon=>icon.remove());
             if(!header.querySelector(".v221-category-count")){
                 const n=document.createElement("span");n.className="v221-category-count";n.setAttribute("aria-hidden","true");header.append(n);
             }
@@ -4739,15 +4757,16 @@ if (!__MP_CHILD) {
             sharedSmoothPath(sharedCtx,pts); sharedCtx.stroke(); sharedCtx.setLineDash([]);
             if(annotation.type!=="trough"){
                 sharedResample(pts,style.spacing).forEach((m,k)=>{
-                    if(annotation.type==="cold") sharedTriangle(sharedCtx,m.x,m.y,m.angle,-1,style.size,"#0047ff");
-                    else if(annotation.type==="warm") sharedSemicircle(sharedCtx,m.x,m.y,m.angle,-1,style.size,"#ed1010");
+                    // V224: screen coordinates are y-down; +1 is the right-hand normal.
+                    if(annotation.type==="cold") sharedTriangle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#0047ff");
+                    else if(annotation.type==="warm") sharedSemicircle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#ed1010");
                     else if(annotation.type==="stationary"){
                         if(k%2===0) sharedTriangle(sharedCtx,m.x,m.y,m.angle,-1,style.size,"#0047ff");
                         else sharedSemicircle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#ed1010");
                     } else if(annotation.type==="occluded"){
-                        if(k%2===0) sharedTriangle(sharedCtx,m.x,m.y,m.angle,-1,style.size,"#8d009f");
-                        else sharedSemicircle(sharedCtx,m.x,m.y,m.angle,-1,style.size,"#8d009f");
-                    } else if(annotation.type==="dryline") sharedSemicircle(sharedCtx,m.x,m.y,m.angle,-1,style.size,"#8B5A2B");
+                        if(k%2===0) sharedTriangle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#8d009f");
+                        else sharedSemicircle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#8d009f");
+                    } else if(annotation.type==="dryline") sharedSemicircle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#8B5A2B");
                 });
             }
             sharedCtx.restore();
@@ -25729,17 +25748,18 @@ function renderFront(annotation, points) {
     const marks = resamplePolyline(points, style.spacing);
     marks.forEach((mark, index) => {
         if (annotation.type === "cold") {
-            drawTriangle(annotationCtx, mark.x, mark.y, mark.angle, -1, style.size, "#0047ff");
+            // V224: right-hand normal of the direction of drawing.
+            drawTriangle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#0047ff");
         } else if (annotation.type === "warm") {
-            drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, -1, style.size, "#ed1010", true);
+            drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#ed1010", true);
         } else if (annotation.type === "stationary") {
             if (index % 2 === 0) drawTriangle(annotationCtx, mark.x, mark.y, mark.angle, -1, style.size, "#0047ff");
             else drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#ed1010", true);
         } else if (annotation.type === "occluded") {
-            if (index % 2 === 0) drawTriangle(annotationCtx, mark.x, mark.y, mark.angle, -1, style.size, "#8d009f");
-            else drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, -1, style.size, "#8d009f", true);
+            if (index % 2 === 0) drawTriangle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#8d009f");
+            else drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#8d009f", true);
         } else if (annotation.type === "dryline") {
-            drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, -1, style.size, "#8B5A2B", true);
+            drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#8B5A2B", true);
         }
     });
     annotationCtx.restore();
