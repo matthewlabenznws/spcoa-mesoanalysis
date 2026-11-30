@@ -340,7 +340,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V219"; // Frame-synchronized radar playback slider
+const SPCOA_VIEWER_BUILD = "V220"; // Frame-synchronized radar playback slider
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1239,6 +1239,25 @@ function spcoaInstallCategorizedContourControls() {
     }
 }
 spcoaInstallCategorizedContourControls();
+// V220: native, backend-smoothed Snow Squall Parameter; install before host relay.
+function spcoaInstallSnowSquallFill(){
+    const thermo=document.querySelector('#thermo-category > .cat-content') || document.querySelector('#thermo-category .cat-content');
+    if(thermo && !thermo.querySelector('.field-choice[data-field="snow_squall"]')){
+        const btn=document.createElement('button');
+        btn.type='button'; btn.className='field-row field-choice'; btn.dataset.field='snow_squall';
+        const dot=document.createElement('span'); dot.className='field-dot';
+        btn.append(dot,document.createTextNode('Snow Squall Parameter'));
+        const anchor=thermo.querySelector('#freezing-level-toggle')?.closest('label');
+        if(anchor?.parentElement===thermo) anchor.insertAdjacentElement('afterend',btn);
+        else thermo.appendChild(btn);
+    }
+    const select=document.getElementById('field-select');
+    if(select && !select.querySelector('option[value="snow_squall"]')){
+        const option=document.createElement('option'); option.value='snow_squall';
+        option.textContent='Snow Squall Parameter'; select.appendChild(option);
+    }
+}
+spcoaInstallSnowSquallFill();
 
 /* =========================================================================================
    OPTIONAL MAP BACKGROUND (V25)
@@ -7105,7 +7124,11 @@ function getQDivColor(value) {
     };
 }
 
+const SNSQ_BOUNDS = [0,0.1,0.5,1,1.5,2,2.5,3,4,5,6];
+const SNSQ_COLORS = ['#ffffff','#264d8b','#4490fa','#42b0ea','#50eceb','#8d6aca','#942fea','#880e8b','#f520fa','#f6b0bd'];
+const SNSQ_RGB = SNSQ_COLORS.map(hexToRgb);
 const WEATHER_FIELDS = {
+    snow_squall: {name:'Snow Squall Parameter',shortName:'SNSQ',units:'',type:'snow_squall'},
     q_vector_divergence_925mb: { name: "925 mb Q-Vector Div.", shortName: "925 mb Q-Vector Div.", units: "×10⁻¹⁸ m s⁻¹ kg⁻¹", type: "q_vector_divergence" },
     q_vector_divergence_850mb: { name: "850 mb Q-Vector Div.", shortName: "850 mb Q-Vector Div.", units: "×10⁻¹⁸ m s⁻¹ kg⁻¹", type: "q_vector_divergence" },
     q_vector_divergence_700mb: { name: "700 mb Q-Vector Div.", shortName: "700 mb Q-Vector Div.", units: "×10⁻¹⁸ m s⁻¹ kg⁻¹", type: "q_vector_divergence" },
@@ -16304,6 +16327,7 @@ function getFieldColor(
     }
 
 
+    if (definition.type === 'snow_squall') return getBinnedWindColor(value,0.1,SNSQ_BOUNDS,SNSQ_RGB);
     if (definition.type === "spcoa_change") return spcoaChangeRgb(value, definition);
     if (definition.type === "q_vector_divergence") return getQDivColor(value);
     if (definition.type === "cin") return getCinColor(value);
@@ -21968,8 +21992,12 @@ function updateLegend() {
         renderLegendLabels([-1050, -800, -600, -400, -200, -100, -50, 0], CIN_BOUNDS);
     }
 
+    if (field.type === 'snow_squall') {
+        drawColorLegend(SNSQ_COLORS);
+        renderLegendLabels([0.1,0.5,1,1.5,2,2.5,3,4,5],SNSQ_BOUNDS);
+    }
     /* Original CAM ECAPE bounds/palette; independent of traditional CAPE. */
-    if (field.type === "ecape") {
+    else if (field.type === "ecape") {
         drawColorLegend(ECAPE_COLORS);
         renderLegendLabels(
             [100, 500, 1000, 2000, 3000, 4000, 5000, 6000, {value: 10000, label: '10000+'}],
@@ -22273,6 +22301,7 @@ function formatScalarSample(field, value) {
     if (!Number.isFinite(value)) return "N/A";
 
     const definition = WEATHER_FIELDS[field] || {};
+    if (definition.type === 'snow_squall') return value.toFixed(2);
 
     if (definition.type === "cape" || definition.type === "cape_0_3km") {
         return `${Math.round(value)} J/kg`;
