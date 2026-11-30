@@ -340,7 +340,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V225"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V226"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1239,25 +1239,54 @@ function spcoaInstallCategorizedContourControls() {
     }
 }
 spcoaInstallCategorizedContourControls();
-// V220: native, backend-smoothed Snow Squall Parameter; install before host relay.
-function spcoaInstallSnowSquallFill(){
-    const thermo=document.querySelector('#thermo-category > .cat-content') || document.querySelector('#thermo-category .cat-content');
-    if(thermo && !thermo.querySelector('.field-choice[data-field="snow_squall"]')){
-        const btn=document.createElement('button');
-        btn.type='button'; btn.className='field-row field-choice'; btn.dataset.field='snow_squall';
-        const dot=document.createElement('span'); dot.className='field-dot';
+// V226: shared Winter Weather section, installed before host relay and finder.
+function spcoaInstallWinterWeatherControls(){
+    const sidebar=document.getElementById('sidebar');
+    const thermo=sidebar?.querySelector('#thermo-category');
+    if(!thermo?.parentElement)return;
+    let winter=sidebar.querySelector('#winter-category');
+    if(!winter){
+        winter=document.createElement('details');winter.id='winter-category';
+        winter.className='v226-winter-category v221-category';
+        const header=document.createElement('summary');
+        header.textContent='WINTER WEATHER';
+        const content=document.createElement('div');content.className='cat-content';
+        winter.append(header,content);
+        const anchor=sidebar.querySelector('#composites-category') || thermo;
+        anchor.insertAdjacentElement('afterend',winter);
+        if(!document.getElementById('spcoa-v226-winter-style')){
+            const style=document.createElement('style');style.id='spcoa-v226-winter-style';
+            style.textContent=`#sidebar #winter-category > summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer}
+                #sidebar #winter-category > summary::-webkit-details-marker{display:none}
+                #sidebar #winter-category > summary::after{content:'›';font-size:21px;line-height:1;color:#bce4ff;margin-left:auto}
+                #sidebar #winter-category[open] > summary::after{transform:rotate(90deg)}
+                #sidebar #winter-category:not([open]) > .cat-content{display:none!important}
+                #sidebar #winter-category[open] > .cat-content{display:block!important}`;
+            document.head.appendChild(style);
+        }
+    }
+    const content=winter.querySelector(':scope > .cat-content');
+    if(!content)return;
+    let btn=sidebar.querySelector('.field-choice[data-field="snow_squall"]');
+    if(!btn){
+        btn=document.createElement('button');btn.type='button';btn.className='field-row field-choice';btn.dataset.field='snow_squall';
+        const dot=document.createElement('span');dot.className='field-dot';
         btn.append(dot,document.createTextNode('Snow Squall Parameter'));
-        const anchor=thermo.querySelector('#freezing-level-toggle')?.closest('label');
-        if(anchor?.parentElement===thermo) anchor.insertAdjacentElement('afterend',btn);
-        else thermo.appendChild(btn);
+    }
+    content.appendChild(btn);
+    if(!document.getElementById('dgz-depth-contours-toggle')){
+        const label=document.createElement('label');label.className='toggle-row';
+        const toggle=document.createElement('input');toggle.type='checkbox';toggle.id='dgz-depth-contours-toggle';
+        const text=document.createElement('span');text.className='barb-text';text.textContent='Dendritic Growth Zone Depth';
+        label.append(toggle,text);content.appendChild(label);
     }
     const select=document.getElementById('field-select');
     if(select && !select.querySelector('option[value="snow_squall"]')){
-        const option=document.createElement('option'); option.value='snow_squall';
-        option.textContent='Snow Squall Parameter'; select.appendChild(option);
+        const option=document.createElement('option');option.value='snow_squall';
+        option.textContent='Snow Squall Parameter';select.appendChild(option);
     }
 }
-spcoaInstallSnowSquallFill();
+spcoaInstallWinterWeatherControls();
 
 /* =========================================================================================
    OPTIONAL MAP BACKGROUND (V25)
@@ -2774,7 +2803,7 @@ function spcoaInstallRadarControls() {
     const placementHint=document.createElement("div");
     placementHint.id="spcoa-radar-placement-hint";
     placementHint.textContent="Off: original V161 radar appearance. On: same radar source/colors above SPCOA fills, including playback (slightly more rendering work).";
-    placementHint.style.cssText="font-size:10px;line-height:1.4;color:#b5cee0;";
+    placementHint.style.cssText="display:none;font-size:10px;line-height:1.4;color:#b5cee0;";
     const radarValid=document.createElement("div");
     radarValid.id="spcoa-radar-valid";
     radarValid.style.cssText="font-size:10px;color:#b5cee0;line-height:1.4;";
@@ -2782,7 +2811,7 @@ function spcoaInstallRadarControls() {
     const polarModeNote=document.createElement("div");
     polarModeNote.id="spcoa-polar-mode-note";
     polarModeNote.style.cssText="display:none;color:#b9d6e6;font-size:10px;line-height:1.5;padding:7px;border:1px solid #47647a;border-radius:4px;";
-    polarModeNote.textContent="Observed MRMS composite reflectivity colored by nearest available 15-minute HRRR precipitation-type guidance. V214 hides unclassified echoes by default; older or diagnostic frames may show them in gray. Hidden echoes can represent real precipitation: use the National Mosaic for full radar coverage. All types are model guidance or spatial estimates, not direct surface observations. Full CONUS coverage, rain-only filtering and zoom-dependent interpolation retained. Gap filling may extrapolate far; verify against observations. Two-hour history and radar MP4 use the V215 archive; new frames accumulate after deployment.";
+    polarModeNote.textContent="Observed MRMS reflectivity colored by HRRR precipitation-type guidance, not direct surface observations. Unclassified echoes are hidden; use National Mosaic for complete radar coverage.";
     panel.append(heading,description,toggleLabel,modeLabel,modeHint,siteLabel,catalogStatus,opacityRow,opacity,polarModeNote,placementLabel,placementHint,radarValid);
     const changed=()=>spcoaSaveRadarPrefs({enabled:toggle.checked,mode:mode.value,site:site.value,
         opacity:opacity.value,aboveFills:mode.value==="mrms_polar"?spcoaReadRadarPrefs().aboveFills:placementToggle.checked});
@@ -2804,9 +2833,9 @@ function spcoaInstallRadarPlaybackControls(){
     const anim=document.createElement("div");
     anim.id="spcoa-radar-playback";
     anim.style.cssText="border-top:1px solid #416079;padding-top:9px;display:flex;flex-direction:column;gap:7px;font:11px Inter,Arial,sans-serif";
-    const title=document.createElement("strong");title.textContent="Radar Playback (Experimental)";
+    const title=document.createElement("strong");title.textContent="Radar Playback";
     const hint=document.createElement("div");
-    hint.textContent="Independent of SPCOA analysis time. Plays only the active map panel. While playing, the history automatically incorporates new mosaic observations (checks every 5 min) or individual NEXRAD / four-type MRMS scans (checks every 1 min), without clearing the displayed frame.";
+    hint.textContent="Animates radar in the active map panel independently of SPCOA analysis time.";
     hint.style.cssText="color:#b5cee0;line-height:1.35";
     const row=document.createElement("div");
     row.style.cssText="display:flex;gap:5px;flex-wrap:wrap;align-items:center";
@@ -3180,6 +3209,7 @@ spcoaV120InstallStatusPanel();
 const SPCOA_V122_CATEGORY_TITLES = Object.freeze({
     "surface-category":"Surface",
     "thermo-category":"Thermodynamics",
+    "winter-category":"Winter Weather",
     "upper-category":"Upper Air",
     "shear-category":"Wind Shear / Storm Motion",
     "composites-category":"Severe / Composite",
@@ -3189,6 +3219,10 @@ const SPCOA_V122_CATEGORY_TITLES = Object.freeze({
 function spcoaV122Description(name, id, type) {
     const term = `${name} ${id}`.toLowerCase().replace(/[_-]/g, ' ');
     const detail = (
+        /dgz depth|dendritic growth zone depth/.test(term) ?
+            "Vertical depth of the native SPCOA dendritic growth zone in meters; larger depth alone does not imply heavy snowfall." :
+        /snow squall/.test(term) ?
+            "Native SPCOA Snow Squall Parameter, displayed with Gaussian smoothing; indicates environmental favorability, not observed squalls." :
         /q\s*vector\s*div|qdiv/.test(term) ?
             "Q-vector divergence is a quasi-geostrophic forcing diagnostic. Interpret its sign with the site's plotting convention and the synoptic environment." :
         /q\s*vector/.test(term) ?
@@ -3435,7 +3469,7 @@ function spcoaV122InstallParameterExplorer() {
 
     let catalog=[]; let visible=[];
     let activeSignature=null,activeStyleState=null,styleRows=new Map(),activeQueued=false;
-    const categoryIds=new Set(["surface-category","thermo-category","upper-category","shear-category","composites-category","contour-category"]);
+    const categoryIds=new Set(["surface-category","thermo-category","upper-category","shear-category","composites-category","contour-category","winter-category"]);
     // V223: group consecutive sibling categories in their existing DOM order.
     // Do not move unrelated controls, recreate nodes, or change their event listeners.
     // If a different HTML layout separates categories, frame each contiguous group.
@@ -3570,6 +3604,7 @@ function spcoaV122InstallParameterExplorer() {
         if(Array.from(jump.options).some(o=>o.value===current))jump.value=current;
     }
     function goto(row,category) {
+        if(category?.tagName==="DETAILS")category.open=true;
         const content=category?.querySelector(":scope > .cat-content") || category?.querySelector(".cat-content");
         if(content && getComputedStyle(content).display==="none"){
             const header=category?.querySelector(":scope > .cat-header, :scope > .cat-title");
@@ -7769,6 +7804,8 @@ const SPCOA_NOTEBOOK_CONTOUR_PALETTES = Object.freeze({"sbcape_nb_contours":{"na
 const SPCOA_NOTEBOOK_CONTOUR_SOURCES = Object.freeze({"sbcape_nb_contours":{"kind":"scalar","field":"sbcape"},"mlcape_nb_contours":{"kind":"scalar","field":"mlcape"},"mucape_nb_contours":{"kind":"scalar","field":"mucape"},"mlcape_0_3km_nb_contours":{"kind":"scalar","field":"mlcape_0_3km"},"lapse_rate_700_500hPa_nb_contours":{"kind":"scalar","field":"lapse_rate_700_500hPa"},"lapse_rate_0_3km_nb_contours":{"kind":"scalar","field":"lapse_rate_0_3km"},"shear_0_1km_nb_contours":{"kind":"vector","field":"shear_0_1km"},"shear_0_3km_nb_contours":{"kind":"vector","field":"shear_0_3km"},"shear_0_6km_nb_contours":{"kind":"vector","field":"shear_0_6km"},"shear_0_8km_nb_contours":{"kind":"vector","field":"shear_0_8km"},"effective_shear_nb_contours":{"kind":"vector","field":"effective_shear"},"srwind_0_2km_nb_contours":{"kind":"vector","field":"srwind_0_2km"},"srwind_4_6km_nb_contours":{"kind":"vector","field":"srwind_4_6km"},"srwind_9_11km_nb_contours":{"kind":"vector","field":"srwind_9_11km"},"srh_eff_nb_contours":{"kind":"scalar","field":"srh_eff"},"ehi_0_1km_nb_contours":{"kind":"scalar","field":"ehi_0_1km"},"ehi_0_3km_nb_contours":{"kind":"scalar","field":"ehi_0_3km"}});
 
 const CONTOUR_FIELDS = {
+    dgz_depth: {name: "Dendritic Growth Zone Depth", shortName: "DGZ Depth", units: "m",
+        interval: 100, minimum: 100, anchor: 0, colorScheme: "fixed", color: "#942fea", smoothGeometry: true},
     sbcin_contours: { name: "Surface-Based CIN Contours", shortName: "SBCIN Contours", units: "J/kg", interval: 25, minimum: -1000, maximum: -25, anchor: -1000, colorScheme: "blues", smoothGeometry: false, smoothIterations: 4 },
     mlcin_contours: { name: "Mixed-Layer CIN Contours", shortName: "MLCIN Contours", units: "J/kg", interval: 25, minimum: -1000, maximum: -25, anchor: -1000, colorScheme: "blues", smoothGeometry: false, smoothIterations: 4 },
     mucin_contours: { name: "Most-Unstable CIN Contours", shortName: "MUCIN Contours", units: "J/kg", interval: 25, minimum: -1000, maximum: -25, anchor: -1000, colorScheme: "blues", smoothGeometry: false, smoothIterations: 4 },
@@ -8333,6 +8370,7 @@ let runMetadata = null;
 let activeField = "none";
 
 const activeOverlays = {
+    dgzDepth: false,
     sbcinContours: false,
     mlcinContours: false,
     mucinContours: false,
@@ -9975,6 +10013,7 @@ const SPCOA_NOTEBOOK_NEW_CONTOUR_TOGGLES = Object.entries(SPCOA_NOTEBOOK_CONTOUR
     }));
 
 const THERMODYNAMIC_CONTOUR_OVERLAYS = [
+    {field: "dgz_depth", stateKey: "dgzDepth", toggleId: "dgz-depth-contours-toggle", label: "Dendritic Growth Zone Depth"},
     ...SPCOA_NOTEBOOK_NEW_CONTOUR_TOGGLES,
     ...SPC_EXTRA_COMPOSITE_TOGGLES,
     ...SPCOA_CHANGE_CONTOUR_CONTROLS,
@@ -19771,7 +19810,7 @@ async function renderContourField(
     const isSpcoaMainCapeContour = ["sbcape_nb_contours", "mlcape_nb_contours", "mucape_nb_contours"].includes(field);
     // V178: DCAPE uses the same SRH-style stitched paths, Gaussian sigma,
     // and tiny-closed-loop suppression as the three main CAPE fields.
-    const useStrongCapeContourSmoothing = isSpcoaMainCapeContour || field === "dcape";
+    const useStrongCapeContourSmoothing = isSpcoaMainCapeContour || field === "dcape" || field === "dgz_depth";
     const contourSigma = useStrongCapeContourSmoothing ? 6.0 :
         definition.notebookExact === true ? 6.0 :
         useGaussianContourSmoothing ? 2.0 :
@@ -20095,6 +20134,7 @@ async function renderContourField(
 
         // V159: preserve the per-level line hierarchy (0 °C, strong SHP,
         // frontogenesis, etc.) and scale only this selected contour field.
+        if(field === "dgz_depth") contourCtx.lineWidth = level % 500 === 0 ? 2.0 : 1.15;
         contourCtx.lineWidth*=spcoaV159ContourMultiplier(field);
         contourCtx.beginPath();
 
@@ -20352,8 +20392,8 @@ async function renderContourField(
                     : Infinity;
                 if (
                     labelsEnabled &&
-                    rawLine.length >= (field === "dcape" ? 5 : 8) &&
-                    compositeLabelLength >= (field === "dcape" ? 75 : 145)
+                    rawLine.length >= ((field === "dcape" || field === "dgz_depth") ? 5 : 8) &&
+                    compositeLabelLength >= ((field === "dcape" || field === "dgz_depth") ? 75 : 145)
                 ) {
 
                     const middleIndex =
@@ -20425,7 +20465,7 @@ async function renderContourField(
     const minimumLabelDistance =
         // DCAPE was inheriting the composite 195px spacing, hiding many
         // 100-J/kg labels and making the result appear to use 200-J/kg bins.
-        field === "dcape" ? 75 :
+        (field === "dcape" || field === "dgz_depth") ? 75 :
         definition.compositeContour ? 195 :
         (field === "warm_cloud_depth" || field === "freezing_level_height" || field === "lcl_height")
             ? 80 : 95;
@@ -22565,7 +22605,7 @@ function formatContourSample(field, value) {
     if (field.startsWith("temperature_contours_")) return `${value.toFixed(1)} °C`;
     if (field === "dcape") return `${Math.round(value)} J/kg`;
     if (field === "lcl_height") return `${Math.round(value)} m AGL`;
-    if (field === "warm_cloud_depth") return `${Math.round(value)} m`;
+    if (field === "warm_cloud_depth" || field === "dgz_depth") return `${Math.round(value)} m`;
     if (field === "freezing_level_height") return `${Math.round(value)} m AGL`;
     if (field.endsWith("cin_contours")) return `${Math.round(value)} J/kg`;
     if (field === "stp_eff_contours") return value.toFixed(1);
