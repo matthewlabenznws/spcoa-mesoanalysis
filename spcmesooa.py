@@ -780,6 +780,20 @@ print(
 # ==========================================================================================
 
 SCALAR_PRODUCTS = {
+    "snow_squall": {
+        "variable": "snow_squall",
+        "name": "Snow Squall Parameter",
+        "short_name": "SNSQ",
+        "units": "",
+        "source_units": "1",
+        "scale": 0.01,
+        "offset": 0.0,
+        "conversion": "identity",
+        "color_scheme": "snow_squall",
+        "display_minimum": 0.1,
+        "display_maximum": 5.0,
+        "smoothing_sigma": 1.5,
+    },
 
     # Convective inhibition: retain negative values (J/kg).
     "sbcin": {
@@ -5773,6 +5787,16 @@ def prepare_scalar_fields(
             data = np.abs(data)
 
 
+        # V220: Smooth only the native SNSQ numerical field before tiling.
+        # Preserve the source missing-data mask; real zeros remain valid.
+        if field_key == "snow_squall":
+            valid_snsq = np.isfinite(data)
+            data = np.where(valid_snsq, np.maximum(data, 0.0), np.nan)
+            sigma_snsq = float(product.get("smoothing_sigma", 1.5))
+            if sigma_snsq > 0:
+                data = np.where(valid_snsq, nan_gaussian_smooth(data, sigma_snsq), np.nan)
+            data = data.astype(np.float32)
+
         finite = np.isfinite(
             data
         )
@@ -7973,6 +7997,10 @@ def write_scalar_metadata(
         )
     }
 
+
+    if field_key == "snow_squall":
+        metadata["display"]["smoothing_sigma_gridpoints"] = float(product.get("smoothing_sigma", 1.5))
+        metadata["display"]["smoothing_method"] = "NaN-aware Gaussian on native grid"
 
     path = (
 
