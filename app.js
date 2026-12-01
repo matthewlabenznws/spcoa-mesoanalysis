@@ -1,3 +1,4 @@
+/* V254: retained satellite raster frames, bounded lookahead and much faster playback. */
 /* V253: four-hour satellite archive, faster playback and satellite MP4. */
 /* V252: seamless satellite frame handoff, zero opacity transition and overlapping preload. */
 /* V249: standalone callout boxes by default; click to place, optional arrow or leader. */
@@ -500,7 +501,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V253"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V254"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2031,8 +2032,8 @@ function spcoaV251Duration(raw){const m=String(raw).match(/^PT(?:(\d+)H)?(?:(\d+
 const SPCOA_V253_SAT_HISTORY_HOURS=4;
 const SPCOA_V253_SAT_HISTORY_MS=SPCOA_V253_SAT_HISTORY_HOURS*3600000;
 const SPCOA_V253_SAT_MAX_FRAMES=SPCOA_V253_SAT_HISTORY_HOURS*60+1;
-const SPCOA_V253_SAT_SPEEDS=[150,350,700];
-const SPCOA_V253_SAT_DEFAULT_SPEED=350;
+const SPCOA_V253_SAT_SPEEDS=[40,90,200];
+const SPCOA_V253_SAT_DEFAULT_SPEED=90;
 function spcoaV251Times(tokens){
     const dates=new Map();
     const add=(d,request)=>{if(d&&d.getTime()<=Date.now()+600000)dates.set(d.getTime(),{time:d.toISOString(),request:request||d.toISOString().replace('.000Z','Z')});};
@@ -2088,7 +2089,7 @@ function spcoaV251FrameUrl(c,f){
 }
 function spcoaV251InstallControls(panel){
     const wrap=document.createElement('div');wrap.id='spcoa-v251-satellite';wrap.style.cssText='border-top:1px solid #41647d;padding-top:8px;display:grid;gap:6px';
-    wrap.innerHTML='<strong>Satellite Playback</strong><div id="spcoa-v251-note" style="font-size:11px;color:#b9d6eb;line-height:1.4"></div><div id="spcoa-v251-controls" style="display:grid;gap:6px"><div id="spcoa-v251-frame" style="font-size:11px;color:#b9d6eb"></div><input id="spcoa-v251-slider" type="range" min="0" max="0" value="0" step="1" style="width:100%;accent-color:#69baf5"><div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" data-sat="prev" class="draw-action">◀</button><button type="button" data-sat="play" class="draw-action">Play</button><button type="button" data-sat="next" class="draw-action">▶</button><button type="button" data-sat="live" class="draw-action">Live</button></div><label style="display:flex;align-items:center;gap:6px">Speed <select id="spcoa-v251-speed" style="background:#173348;color:white"><option value="700">Slow</option><option value="350" selected>Normal</option><option value="150">Fast</option></select></label><button type="button" data-sat="mp4" class="draw-action">Save Satellite MP4</button></div>';
+    wrap.innerHTML='<strong>Satellite Playback</strong><div id="spcoa-v251-note" style="font-size:11px;color:#b9d6eb;line-height:1.4"></div><div id="spcoa-v251-controls" style="display:grid;gap:6px"><div id="spcoa-v251-frame" style="font-size:11px;color:#b9d6eb"></div><input id="spcoa-v251-slider" type="range" min="0" max="0" value="0" step="1" style="width:100%;accent-color:#69baf5"><div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" data-sat="prev" class="draw-action">◀</button><button type="button" data-sat="play" class="draw-action">Play</button><button type="button" data-sat="next" class="draw-action">▶</button><button type="button" data-sat="live" class="draw-action">Live</button></div><label style="display:flex;align-items:center;gap:6px">Speed <select id="spcoa-v251-speed" style="background:#173348;color:white"><option value="200">Slow</option><option value="90" selected>Normal</option><option value="40">Fast</option></select></label><button type="button" data-sat="mp4" class="draw-action">Save Satellite MP4</button></div>';
     panel.append(wrap);
     function action(a,v){const fn=__MP_CHILD?window.__spcoaV251Action:window.__spcoaV251HostAction;Promise.resolve(fn?.(a,v)).catch(e=>{wrap.querySelector('#spcoa-v251-note').textContent=e.message;});}
     wrap.querySelectorAll('[data-sat]').forEach(b=>b.addEventListener('click',()=>action(b.dataset.sat)));
@@ -2108,7 +2109,7 @@ function spcoaV251InstallControls(panel){
         wrap.querySelectorAll('[data-sat]').forEach(b=>b.disabled=!!state.exporting||(!!state.busy&&!(b.dataset.sat==='play'&&state.playing))||(b.dataset.sat==='live'&&!state.active));
         const speed=wrap.querySelector('#spcoa-v251-speed');if(speed!==document.activeElement&&state.speed)speed.value=state.speed;
     };
-    setInterval(sync,350);sync();
+    setInterval(sync,100);sync();
 }
 
 function spcoaInstallGoesControls() {
@@ -11985,7 +11986,7 @@ function spcoaGoesBeforeLayerId() {
     // keep pressure, fronts, fills, vectors, roads and boundaries above it.
     const basemap="spcoa-mapbox-satellite-basemap";
     return map.getStyle()?.layers?.find(layer=>layer.type!=="background" &&
-        layer.id!==basemap && !["spcoa-goes-observations","spcoa-goes-observations-buffer"].includes(layer.id))?.id;
+        layer.id!==basemap && !layer.id.startsWith("spcoa-goes-observations"))?.id;
 }
 function spcoaGoesRemoveLayer() {
     if(map.getLayer(SPCOA_GOES_SOURCE_ID)) map.removeLayer(SPCOA_GOES_SOURCE_ID);
@@ -11996,9 +11997,9 @@ function spcoaGoesRemoveLayer() {
     spcoaGoesActiveLabel="";
     spcoaGoesTilesReady=false;
 }
-const spcoaV251={product:'',frames:[],index:0,active:false,playing:false,busy:false,exporting:false,speed:SPCOA_V253_SAT_DEFAULT_SPEED,timer:null,token:0,status:'',time:null,loading:null,displayedAt:0};
+const spcoaV251={product:'',frames:[],index:0,active:false,playing:false,busy:false,exporting:false,speed:SPCOA_V253_SAT_DEFAULT_SPEED,timer:null,token:0,status:'',time:null,loading:null,displayedAt:0,cache:new Map(),pendingId:null,serial:0};
 function spcoaV251Pause(){spcoaV251.playing=false;clearTimeout(spcoaV251.timer);}
-function spcoaV251Clear(){const a=spcoaV251;spcoaV251Pause();a.token++;a.active=false;a.frames=[];a.index=0;a.time=null;a.product='';a.status='';a.busy=false;a.loading=null;a.displayedAt=0;for(const id of ['spcoa-goes-observations','spcoa-goes-observations-buffer']){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}SPCOA_GOES_SOURCE_ID='spcoa-goes-observations';spcoaGoesActiveKey=null;spcoaGoesActiveMode=null;spcoaGoesValidProduct='';spcoaGoesValidTime=null;spcoaGoesValidChecked=false;spcoaGoesMetadataPending=null;spcoaGoesActiveLabel='';spcoaGoesTilesReady=false;++spcoaGoesGeneration;}
+function spcoaV251Clear(){const a=spcoaV251;spcoaV251Pause();a.token++;a.active=false;a.frames=[];a.index=0;a.time=null;a.product='';a.status='';a.busy=false;a.loading=null;a.displayedAt=0;a.pendingId=null;const ids=new Set(['spcoa-goes-observations','spcoa-goes-observations-buffer',SPCOA_GOES_SOURCE_ID,...Array.from(a.cache.values(),entry=>entry.id)]);a.cache.clear();for(const id of ids){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}SPCOA_GOES_SOURCE_ID='spcoa-goes-observations';spcoaGoesActiveKey=null;spcoaGoesActiveMode=null;spcoaGoesValidProduct='';spcoaGoesValidTime=null;spcoaGoesValidChecked=false;spcoaGoesMetadataPending=null;spcoaGoesActiveLabel='';spcoaGoesTilesReady=false;++spcoaGoesGeneration;}
 // A source-loaded event can precede the first actual WebGL draw. Require a
 // render with the replacement source loaded, and never fade raster opacity.
 function spcoaV252Paint(id,token,timeout=20000){return new Promise((resolve,reject)=>{
@@ -12008,34 +12009,98 @@ function spcoaV252Paint(id,token,timeout=20000){return new Promise((resolve,reje
     map.on('render',painted);map.on('error',err);timer=setTimeout(()=>finish(new Error('Satellite frame not rendered in time')),timeout);
     try{map.triggerRepaint();}catch(e){finish(e);}
 });}
+// V254: retain the loaded MapLibre raster sources rather than rebuilding
+// them on each pass. Bound the cache and warm at most two future frames.
+const SPCOA_V254_SAT_CACHE_LIMIT=49;
+const SPCOA_V254_SAT_LOOKAHEAD=2;
+function spcoaV254Drop(entry){
+    const a=spcoaV251;
+    if(a.cache.get(entry.key)===entry)a.cache.delete(entry.key);
+    if(map.getLayer(entry.id))map.removeLayer(entry.id);
+    if(map.getSource(entry.id))map.removeSource(entry.id);
+}
+function spcoaV254Trim(){
+    const a=spcoaV251;
+    while(a.cache.size>SPCOA_V254_SAT_CACHE_LIMIT){
+        const victim=Array.from(a.cache.values()).find(e=>e.id!==SPCOA_GOES_SOURCE_ID&&e.id!==a.pendingId&&e.ready);
+        if(!victim)break;spcoaV254Drop(victim);
+    }
+}
+function spcoaV254Frame(i,c){
+    const a=spcoaV251,f=a.frames[i],key='sat-playback|'+a.product+'|'+f.time;
+    let entry=a.cache.get(key);
+    if(entry&&map.getLayer(entry.id)&&map.getSource(entry.id)){
+        // Refresh LRU order. Source readiness is rechecked after camera moves.
+        a.cache.delete(key);a.cache.set(key,entry);return entry;
+    }
+    if(entry)spcoaV254Drop(entry);
+    const id='spcoa-goes-observations-frame-'+(++a.serial),token=a.token;
+    entry={key,id,ready:false,promise:null};a.cache.set(key,entry);
+    entry.promise=(async()=>{
+        try{
+            map.addSource(id,{type:'raster',tiles:[spcoaV251FrameUrl(c,f)],tileSize:256,...(c.provider==='gibs'?{maxzoom:6}:{}),attribution:spcoaGoesAttribution(c)});
+            // Keep the raster stage visible to MapLibre's tile scheduler, but
+            // beneath the displayed image. Set opacity to zero after loading.
+            map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':0.001,'raster-opacity-transition':{duration:0,delay:0},'raster-fade-duration':0}},map.getLayer(SPCOA_GOES_SOURCE_ID)?SPCOA_GOES_SOURCE_ID:spcoaGoesBeforeLayerId());
+            await spcoaV252Paint(id,token);
+            if(token!==a.token||a.cache.get(key)!==entry||!map.getLayer(id))throw new Error('Satellite preload cancelled');
+            map.setPaintProperty(id,'raster-opacity',0);entry.ready=true;spcoaV254Trim();return true;
+        }catch(e){spcoaV254Drop(entry);return false;}
+    })();
+    return entry;
+}
+function spcoaV254Preload(){
+    const a=spcoaV251,c=SPCOA_GOES_LAYER_CONFIG[a.product];
+    if(!a.active||!a.playing||a.exporting||!c||document.hidden||map.isMoving?.())return;
+    for(let k=1;k<=Math.min(SPCOA_V254_SAT_LOOKAHEAD,a.frames.length-1);k++){
+        const i=(a.index+k)%a.frames.length;spcoaV254Frame(i,c);
+    }
+}
+// Drop inactive rasters on camera movement to avoid a full archive's worth
+// of parallel requests at the new extent. Playback warms the new view again.
+map.on('movestart',()=>{
+    const a=spcoaV251;if(!a.active)return;
+    for(const e of Array.from(a.cache.values()))if(e.id!==SPCOA_GOES_SOURCE_ID&&e.id!==a.pendingId)spcoaV254Drop(e);
+});
 async function spcoaV251Show(i,automatic=false){
     const a=spcoaV251;if(a.busy||!a.active)return false;const f=a.frames[i],p=spcoaReadGoesPrefs(),c=SPCOA_GOES_LAYER_CONFIG[p.product];if(!f||p.product!==a.product)return false;
     const key='sat-playback|'+a.product+'|'+f.time;
-    if(key===spcoaGoesActiveKey&&map.getLayer(SPCOA_GOES_SOURCE_ID)&&spcoaGoesTilesReady){a.index=i;a.time=f.time;a.displayedAt=Date.now();return true;}
-    const token=a.token,old=SPCOA_GOES_SOURCE_ID,id=old.endsWith('-buffer')?'spcoa-goes-observations':'spcoa-goes-observations-buffer';a.busy=true;
-    let promoted=false;
+    if(key===spcoaGoesActiveKey&&map.getLayer(SPCOA_GOES_SOURCE_ID)&&spcoaGoesTilesReady){a.index=i;a.time=f.time;a.displayedAt=Date.now();spcoaV254Preload();return true;}
+    const token=a.token,old=SPCOA_GOES_SOURCE_ID;a.busy=true;
+    let entry=null,id=null,promoted=false,swapped=false;
     try{
-        if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);
-        map.addSource(id,{type:'raster',tiles:[spcoaV251FrameUrl(c,f)],tileSize:256,...(c.provider==='gibs'?{maxzoom:6}:{}),attribution:spcoaGoesAttribution(c)});
-        // Stage beneath the displayed image so it can load without flashing.
-        map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':0.001,'raster-opacity-transition':{duration:0,delay:0},'raster-fade-duration':0}},map.getLayer(old)?old:spcoaGoesBeforeLayerId());
-        await spcoaV252Paint(id,token);
+        entry=spcoaV254Frame(i,c);id=entry.id;a.pendingId=id;
+        if(!await entry.promise||!map.getLayer(id))throw new Error('Satellite archive tile unavailable');
+        if(!map.isSourceLoaded(id))await spcoaV252Paint(id,token);
         const hold=automatic&&a.displayedAt?Math.max(0,a.speed-(Date.now()-a.displayedAt)):0;
         if(hold)await new Promise(resolve=>setTimeout(resolve,hold));
         if(token!==a.token||p.product!==spcoaReadGoesPrefs().product||(automatic&&!a.playing))return false;
-        // Bring the loaded image above the old raster, but retain the old raster
-        // through the first full-opacity paint. No default 300 ms fade.
+        if(!map.isSourceLoaded(id))await spcoaV252Paint(id,token);
+        if(token!==a.token||p.product!==spcoaReadGoesPrefs().product||(automatic&&!a.playing))return false;
+        // Atomic opacity swap: next frame is already resident in the renderer.
+        // No overlap at partial opacity and no blank frame between rasters.
         map.moveLayer(id,spcoaGoesBeforeLayerId());
-        map.setPaintProperty(id,'raster-opacity-transition',{duration:0,delay:0});
         map.setPaintProperty(id,'raster-opacity',spcoaReadGoesPrefs().opacity/100);
+        if(map.getLayer(old))map.setPaintProperty(old,'raster-opacity',0);
+        swapped=true;
         await spcoaV252Paint(id,token,3000);
         if(token!==a.token||p.product!==spcoaReadGoesPrefs().product)return false;
-        if(map.getLayer(old))map.removeLayer(old);if(map.getSource(old))map.removeSource(old);
+        // Only the original live raster is discarded; archive rasters are reused.
+        if(old!==id&&!Array.from(a.cache.values()).some(e=>e.id===old)){
+            if(map.getLayer(old))map.removeLayer(old);if(map.getSource(old))map.removeSource(old);
+        }
         promoted=true;SPCOA_GOES_SOURCE_ID=id;spcoaGoesActiveKey=key;spcoaGoesValidProduct=a.product;spcoaGoesValidTime=new Date(f.time);spcoaGoesValidChecked=true;spcoaGoesTilesReady=true;spcoaGoesMetadataPending=null;spcoaGoesActiveMode='playback';
-        a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status='Archive · '+(a.playing?'Playing':'Paused');
+        a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status='Archive · '+(a.playing?'Playing':'Paused')+' · '+Array.from(a.cache.values()).filter(e=>e.ready).length+'/'+a.frames.length+' frames cached';
         spcoaGoesActiveLabel=(c.displayLabel||c.label)+' · '+spcoaGoesValidText();spcoaGoesStatus(spcoaGoesActiveLabel);return true;
     }catch(e){if(token===a.token){a.status=e.message+' · previous frame retained';spcoaV251Pause();}return false;}
-    finally{if(token===a.token){if(!promoted){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}a.busy=false;}}
+    finally{if(token===a.token){
+        if(!promoted&&entry){
+            if(swapped&&map.getLayer(old))map.setPaintProperty(old,'raster-opacity',spcoaReadGoesPrefs().opacity/100);
+            if(swapped||!entry.ready)spcoaV254Drop(entry);
+            else if(map.getLayer(id))map.setPaintProperty(id,'raster-opacity',0);
+        }
+        a.pendingId=null;a.busy=false;spcoaV254Trim();if(promoted)spcoaV254Preload();
+    }}
 }
 async function spcoaV251Prepare(){const a=spcoaV251,p=spcoaReadGoesPrefs(),c=SPCOA_GOES_LAYER_CONFIG[p.product];if(!spcoaV251CanPlay(c))return false;
     if(a.active&&a.product===p.product&&a.frames.length)return true;
@@ -12054,8 +12119,8 @@ async function spcoaV251Mp4(){const a=spcoaV251;if(a.exporting||a.busy)return;co
             if(!await spcoaV251Show(i))throw new Error('Satellite frame '+(i+1)+' failed');
             a.status=`Exporting satellite MP4 ${i+1}/${a.frames.length}`;
             const src=await window.__mpCapturePanel(1440);const img=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
-            if(!output){canvas.width=img.naturalWidth+img.naturalWidth%2;canvas.height=img.naturalHeight+img.naturalHeight%2;ctx=canvas.getContext('2d',{alpha:false});const quality=new media.Quality({bitrate:12000000});const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:15,bitrateMode:'variable',quality});if(!codec)throw new Error('H.264 MP4 unavailable; use current Chrome or Edge');output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});video=new media.CanvasSource(canvas,{codec,quality,bitrateMode:'variable',keyFrameInterval:.4});output.addVideoTrack(video);await output.start();}
-            ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);img.src='';await spcoaRadarMp4AppendHold(video,i,15,3);
+            if(!output){canvas.width=img.naturalWidth+img.naturalWidth%2;canvas.height=img.naturalHeight+img.naturalHeight%2;ctx=canvas.getContext('2d',{alpha:false});const quality=new media.Quality({bitrate:12000000});const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:20,bitrateMode:'variable',quality});if(!codec)throw new Error('H.264 MP4 unavailable; use current Chrome or Edge');output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});video=new media.CanvasSource(canvas,{codec,quality,bitrateMode:'variable',keyFrameInterval:.4});output.addVideoTrack(video);await output.start();}
+            ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);img.src='';await spcoaRadarMp4AppendHold(video,i,20,2);
         }
         await output.finalize();complete=true;const url=URL.createObjectURL(new Blob([output.target.buffer],{type:'video/mp4'}));const link=document.createElement('a');link.href=url;link.download='spcoa_satellite_'+a.product+'.mp4';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);a.status='Satellite MP4 saved';
     }catch(e){a.status='MP4 export failed: '+e.message;console.warn(e);}finally{if(output&&!complete)try{await output.cancel();}catch(_){}a.exporting=false;if(a.active){const message=a.status;await spcoaV251Show(original);a.status=message;if(wasPlaying){a.playing=true;spcoaV251Tick();}}}
@@ -13145,7 +13210,7 @@ function spcoaRadarStatus(message){
 function spcoaRadarBeforeLayerId(){
     // Keep Mapbox and GOES BELOW radar, all other weather/geography ABOVE it.
     return map.getStyle()?.layers?.find(layer=>layer.type!=="background" &&
-        !["spcoa-mapbox-satellite-basemap","spcoa-goes-observations","spcoa-goes-observations-buffer",
+        !layer.id.startsWith("spcoa-goes-observations") && !["spcoa-mapbox-satellite-basemap",
             SPCOA_RADAR_LAYER_BASE_ID,SPCOA_RADAR_LAYER_BUFFER_ID,
             SPCOA_MRMS_REFLECTIVITY_ID,SPCOA_MRMS_PTYPE_ID,SPCOA_POLAR_LAYER_ID]
             .includes(layer.id))?.id;
