@@ -1,4 +1,4 @@
-/* V242: Graphics Studio radar legends start at 0 dBZ; underlying imagery and radar palettes unchanged. */
+/* V243: Graphics Studio compact side-by-side or in-map radar legends; original radar palette unchanged. */
 /* V239: Studio-only parameter-specific descriptive legends and editable labels; preserve original palette geometry and values. */
 /* V234: Graphics Studio clean banner-free composition, selectable element placement and optional text branding. */
 /* V233: responsive top drawing toolbar; no horizontal scrolling, wrap only when necessary. */
@@ -348,7 +348,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V242"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V243"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -6183,16 +6183,23 @@ if (!__MP_CHILD) {
                 .replace(/^MRMS 4-type reflectivity(?: \(archive\))? · MRMS valid\s*/i,'MRMS valid: ')
             }));
         }
-        function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}, showRadarKey=true, radarMode='both', technical=false) {
+        function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}, showRadarKey=true, radarMode='both', technical=false, radarPosition='beside') {
             const count=source.panels.length, panelW=1920, gap=8;
             const cols=count===1?1:2, rows=count===4?2:1;
             const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,radarLegendSpec,footerItems,observationItems,analysisIso})=>{
                 const below=position==='below' && !!(legend||legendSpec);
-                const redesigned=position!=='original'?spcoaV236Legend(legendSpec,below?image.width*.72:Math.min(640,image.width*.55),theme,below,labelMode,customLabels):null;
+                const hasRadar=showRadarKey&&!!radarLegendSpec;
+                const beside=below&&hasRadar&&radarPosition==='beside';
+                // A radar corner is independent of the scalar legend; if it would collide,
+                // use a separate row instead. Original scalar key is normally bottom-left.
+                const radarCorner=/^(top|bottom)-(left|right)$/.test(radarPosition)&&
+                    !(legend||legendSpec ? (position===radarPosition || position==='original'&&radarPosition==='bottom-left') : false);
+                const inMap=hasRadar&&radarCorner;
+                const pairGap=24,pairPad=24,pairW=Math.floor((image.width-2*pairPad-pairGap)/2);
+                const redesigned=position!=='original'?spcoaV236Legend(legendSpec,below?(beside?pairW:image.width*.72):Math.min(640,image.width*.55),theme,below,labelMode,customLabels):null;
                 const scalarRowH=below?(redesigned?redesigned.height+16:Math.ceil(legend.height*1.55)+12):0;
-                // Radar has its own label mode; numeric bins and source palette never change.
-                const radarKey=showRadarKey?spcoaV236Legend(radarLegendSpec,image.width*.72,theme,true,radarMode):null;
-                const rowH=scalarRowH+(radarKey?radarKey.height+12:0);
+                const radarKey=hasRadar?spcoaV236Legend(radarLegendSpec,beside?pairW:inMap?Math.min(960,image.width*.55):image.width*.72,theme,!inMap,radarMode):null;
+                const rowH=beside?Math.max(scalarRowH,radarKey.height+16):scalarRowH+(radarKey&&!inMap?radarKey.height+12:0);
                 // Keep parameter names, swatches and observation times, but omit the
                 // diagnostic version label and any duplicate analysis timestamp.
                 const items=spcoaV241FooterItems(footerItems,observationItems,technical).map(i=>({...i,text:spcoaV238ObservationText(i.text,timeMode)}));
@@ -6222,7 +6229,7 @@ if (!__MP_CHILD) {
                 if(legend||redesigned){
                     const key=redesigned||legend;
                     let x=legendX,y=legendY,w=key.width,h=key.height;
-                    if(below){if(!redesigned){w=Math.round(w*1.55);h=Math.round(h*1.55);}x=Math.round((c.width-w)/2);y=mapH+8;}
+                    if(below){if(!redesigned){w=Math.round(w*1.55);h=Math.round(h*1.55);if(beside&&w>pairW){h=Math.round(h*pairW/w);w=pairW;}}x=beside?pairPad+Math.round((pairW-w)/2):Math.round((c.width-w)/2);y=mapH+8;}
                     else if(position!=='original'){
                         const pad=18, top=position.startsWith('top'), right=position.endsWith('right');
                         // Leave room for the separately rendered MRMS four-type key.
@@ -6236,7 +6243,18 @@ if (!__MP_CHILD) {
                     }
                     ctx.drawImage(key,x,y,w,h);
                 }
-                if(radarKey)ctx.drawImage(radarKey,Math.round((c.width-radarKey.width)/2),mapH+scalarRowH+6);
+                if(radarKey){
+                    if(inMap){
+                        const pad=18,ratio=Math.min(1,(c.width-2*pad)/radarKey.width,Math.max(1,mapH-2*pad)/radarKey.height);
+                        const w=Math.round(radarKey.width*ratio),h=Math.round(radarKey.height*ratio);
+                        const x=radarPosition.endsWith('right')?c.width-w-pad:pad;
+                        const y=radarPosition.startsWith('top')?Math.min(mapH-h,pad+(count>1&&radarPosition.endsWith('left')?50:0)):mapH-h-pad;
+                        ctx.drawImage(radarKey,x,y,w,h);
+                    }else{
+                        const x=beside?pairPad+pairW+pairGap+Math.round((pairW-radarKey.width)/2):Math.round((c.width-radarKey.width)/2);
+                        ctx.drawImage(radarKey,x,beside?mapH+8:mapH+scalarRowH+6);
+                    }
+                }
                 return c;
             });
             const heights=parts.map(c=>Math.round(panelW*c.height/c.width));
@@ -6258,9 +6276,9 @@ if (!__MP_CHILD) {
             const perPanelTimes=settings.format==='map'||!commonTime;
             const labelMode=settings.legendLabelMode||'both',customLabels=settings.legendCustomLabels||{};
             const showRadarKey=settings.radarKeyEnabled!==false;
-            const radarMode=settings.radarLabelMode||'both',technical=settings.technicalFooter===true;
-            const cacheKey=JSON.stringify([legendPosition,settings.theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical]);
-            if(source.cachedPosition!==cacheKey || !source.cachedMap){source.cachedMap=spcoaV234ComposeMap(source,legendPosition,theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical);source.cachedPosition=cacheKey;}
+            const radarMode=settings.radarLabelMode||'both',technical=settings.technicalFooter===true,radarPosition=settings.radarPosition||'beside';
+            const cacheKey=JSON.stringify([legendPosition,settings.theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical,radarPosition]);
+            if(source.cachedPosition!==cacheKey || !source.cachedMap){source.cachedMap=spcoaV234ComposeMap(source,legendPosition,theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical,radarPosition);source.cachedPosition=cacheKey;}
             const map=source.cachedMap;
             if(settings.format==='map'){
                 output.width=map.width;output.height=map.height;output.getContext('2d').drawImage(map,0,0);return;
@@ -6394,6 +6412,7 @@ if (!__MP_CHILD) {
                 <label>Color legend position<select data-gs="legendPosition"><option value="below">Below map</option><option value="original">Original map position</option><option value="top-left">Map top left</option><option value="top-right">Map top right</option><option value="bottom-left">Map bottom left</option><option value="bottom-right">Map bottom right</option></select></label>
                 <label>Legend label style<select data-gs="legendLabelMode"><option value="both" selected>Descriptive + numerical</option><option value="numeric">Numerical only</option><option value="public">Descriptive only</option></select></label>
                 <label class="gs-check"><input type="checkbox" data-gs="radarKeyEnabled" checked> Show radar reflectivity legend</label>
+                <label>Radar legend position<select data-gs="radarPosition"><option value="beside" selected>Beside parameter legend</option><option value="top-left">Map top left</option><option value="top-right">Map top right</option><option value="bottom-left">Map bottom left</option><option value="bottom-right">Map bottom right</option><option value="below">Separate row below map</option></select></label>
                 <label>Radar legend labels<select data-gs="radarLabelMode"><option value="both" selected>Numerical + descriptive</option><option value="numeric">Numerical only (dBZ)</option><option value="public">Descriptive only</option></select></label>
                 <p class="gs-note">Radar intensity descriptions are approximate and depend on precipitation type. High reflectivity alone does not confirm hail.</p>
                 <label class="gs-check"><input type="checkbox" data-gs="technicalFooter"> Show technical information</label>
@@ -6420,7 +6439,7 @@ if (!__MP_CHILD) {
             const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
             const canvas=get("canvas"), status=get("status");
             let source=null,busy=false,valid=false,actionBusy=false,sequence=0;
-            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition"];
+            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition"];
             const customLabels=Object.create(null);
             const settings=()=>({...Object.fromEntries(keys.map(key=>[key,['brandEnabled','radarKeyEnabled','technicalFooter'].includes(key)?get(key).checked:get(key).value])),legendCustomLabels:{...customLabels}});
             const selectedLegend=()=>source?.panels.map(p=>p.legendSpec).find(spec=>spcoaV239LegendKey(spec)===get('legendCustomField').value);
@@ -6446,9 +6465,9 @@ if (!__MP_CHILD) {
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
-                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition"].includes(key)&&!get("brandEnabled").checked);
+                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition"].includes(key)&&!get("brandEnabled").checked);
                 for(const key of ["legendPosition","radarKeyEnabled","technicalFooter","theme","timeMode"])get(key).disabled=actionBusy;
-                get('radarLabelMode').disabled=actionBusy||!get('radarKeyEnabled').checked;
+                get('radarLabelMode').disabled=get('radarPosition').disabled=actionBusy||!get('radarKeyEnabled').checked;
                 const disabled=actionBusy||get('legendPosition').value==='original';
                 get('legendLabelMode').disabled=disabled;
                 get('legendCustomField').disabled=disabled||get('legendLabelMode').value==='numeric'||!selectedLegend();
