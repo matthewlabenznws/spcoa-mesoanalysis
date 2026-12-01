@@ -1,3 +1,6 @@
+/* V249: standalone callout boxes by default; click to place, optional arrow or leader. */
+/* V248: callout style presets and connector controls; rotated, labeled, hatched area highlights; clean arrow tips. */
+/* V247: dedicated export row, live drawing previews, arrowheads and explicit selection mode. */
 /* V246: Arrow, Callout and geographic Area Highlight tools in Active/All Panels. */
 /* V245: Graphics Studio public radar legend title; preserve original radar palette and technical titles. */
 /* V239: Studio-only parameter-specific descriptive legends and editable labels; preserve original palette geometry and values. */
@@ -122,7 +125,7 @@ function spcoaTextValuesFromEditor() {
 function spcoaTextLayout(ctx, annotation, x, y) {
     const a=annotation || {}, fs=Math.max(10,Math.min(44,Number(a.fontSize)||18));
     const w=Math.max(100,Math.min(550,Number(a.boxWidth)||240));
-    const pad=Math.max(8,Math.round(fs*.55)), lh=Math.ceil(fs*1.26);
+    const pad=a.type==='callout'?Math.min(Math.floor(w/4),Math.max(4,Math.min(24,Number(a.boxPadding??10)))):Math.max(8,Math.round(fs*.55)), lh=Math.ceil(fs*1.26);
     ctx.font=`${a.bold===false?400:700} ${fs}px Inter, "Segoe UI", Arial, sans-serif`;
     const lines=[];
     for(const paragraph of String(a.text||" ").split("\n")){
@@ -140,7 +143,7 @@ function spcoaTextBoxDraw(ctx,annotation,x,y) {
     ctx.save();
     const b=spcoaTextLayout(ctx,annotation,x,y);
     ctx.beginPath();
-    const r=7;
+    const r=annotation.type==='callout'?Math.min(b.w/2,b.h/2,Math.max(0,Math.min(20,Number(annotation.boxRadius??7)))):7;
     ctx.moveTo(b.x+r,b.y);ctx.lineTo(b.x+b.w-r,b.y);
     ctx.quadraticCurveTo(b.x+b.w,b.y,b.x+b.w,b.y+r);
     ctx.lineTo(b.x+b.w,b.y+b.h-r);
@@ -154,8 +157,9 @@ function spcoaTextBoxDraw(ctx,annotation,x,y) {
     ctx.fill();
     ctx.globalAlpha=1;
     ctx.fillStyle=annotation.textColor||"#ffffff";
-    ctx.textAlign="left";ctx.textBaseline="top";
-    b.lines.forEach((line,i)=>ctx.fillText(line,b.x+b.pad,b.y+b.pad+i*b.lh,b.w-b.pad*2));
+    ctx.textAlign=annotation.type==='callout'&&['left','center','right'].includes(annotation.textAlign)?annotation.textAlign:"left";ctx.textBaseline="top";
+    const tx=ctx.textAlign==='center'?b.x+b.w/2:ctx.textAlign==='right'?b.x+b.w-b.pad:b.x+b.pad;
+    b.lines.forEach((line,i)=>ctx.fillText(line,tx,b.y+b.pad+i*b.lh,b.w-b.pad*2));
     ctx.restore();
     return b;
 }
@@ -227,12 +231,14 @@ spcoaInstallTextBoxUI();
  * points array so all history, shared panels and export paths use the same data. */
 function spcoaV246IsTool(t){return ['arrow','callout','highlight'].includes(t);}
 function spcoaV246Root(){try{if(window.parent!==window&&window.parent.document.getElementById('v246-editor'))return window.parent.document;}catch(_){}return document;}
+function spcoaV247Editing(){return spcoaV246Root().getElementById("v247-select")?.getAttribute("aria-pressed")==="true";}
 function spcoaV246Style(tool){
     const root=spcoaV246Root(),get=(k,d)=>root.getElementById('v246-'+k)?.value??d;
     const num=(k,d,min,max)=>Math.max(min,Math.min(max,Number(get(k,d))|| (Number(get(k,d))===0?0:d)));
     const color=(k,d)=>/^#[0-9a-f]{6}$/i.test(get(k,d))?get(k,d):d;
-    return {color:color('line','#ffffff'),width:num('width',3,1,12),borderStyle:get('dash','solid'),
-        shape:get('shape','freehand'),fillColor:color('fill','#f5ae28'),fillOpacity:num('alpha',20,0,100),corridorWidth:num('corridor',65,12,240),
+    return {color:color('line','#ffffff'),width:num('width',3,1,12),borderStyle:get('dash','solid'),headStyle:tool==='callout'&&get('head','filled')==='double'?'filled':get('head','filled'),headSize:num('headsize',100,50,200),
+        shape:get('shape','freehand'),fillColor:color('fill','#f5ae28'),fillOpacity:num('alpha',20,0,100),corridorWidth:num('corridor',65,12,240),ellipseAngle:num('rotation',0,-90,90),fillPattern:get('pattern','solid'),hatchSpacing:num('hatchspace',12,6,30),areaLabel:String(get('arealabel','')).slice(0,100),areaLabelColor:color('labelcolor','#ffffff'),areaLabelSize:num('labelsize',16,10,36),
+        connector:get('connector','none'),textAlign:get('alignment','left'),boxPadding:num('padding',10,4,24),boxRadius:num('radius',7,0,20),
         text:String(get('text','Area of concern')).slice(0,1000)||'Area of concern',textColor:color('textcolor','#ffffff'),
         backgroundColor:color('boxcolor','#173953'),boxBorderColor:color('boxborder','#80c5f2'),boxBorderWidth:num('boxborderwidth',2,0,8),fontSize:num('font',18,10,44),boxWidth:num('boxwidth',220,100,550),opacity:num('boxalpha',95,0,100),bold:!!root.getElementById('v246-bold')?.checked};
 }
@@ -245,21 +251,30 @@ function spcoaV246Install(){
         b.addEventListener('click',()=>{if(!__MP_CHILD||window.parent===window)window.__v246Open?.(tool);});
     }
     const e=document.createElement('section');e.id='v246-editor';e.hidden=true;e.setAttribute('aria-label','Communication drawing settings');
-    e.style.cssText='position:fixed;right:16px;top:92px;z-index:999999;width:300px;max-width:calc(100vw - 32px);max-height:calc(100vh - 110px);overflow:auto;box-sizing:border-box;padding:12px;border:1px solid #769bb6;border-radius:8px;background:#122a3b;color:#eef7fc;box-shadow:0 8px 24px #0008;font:12px Inter,Arial,sans-serif';
-    e.innerHTML=`<style>#v246-editor label{display:block;margin:5px 0}#v246-editor input:not([type=checkbox]),#v246-editor select,#v246-editor textarea{display:block;width:100%;box-sizing:border-box;background:#0a1d2b;color:#fff;border:1px solid #52738b;border-radius:4px;padding:4px}#v246-editor input[type=color]{height:29px;padding:2px}#v246-editor .v246-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}#v246-editor button{background:#24465e;color:white;border:1px solid #7495ad;padding:6px;border-radius:4px;cursor:pointer}#v246-editor [hidden]{display:none!important}</style>
+    e.style.cssText='position:fixed;right:16px;top:104px;z-index:999999;width:330px;max-width:calc(100vw - 32px);max-height:calc(100vh - 110px);overflow:auto;box-sizing:border-box;padding:12px;border:1px solid #769bb6;border-radius:8px;background:#122a3b;color:#eef7fc;box-shadow:0 8px 24px #0008;font:12px Inter,Arial,sans-serif';
+    e.innerHTML=`<style>#v246-editor label{display:block;margin:5px 0}#v246-editor input:not([type=checkbox]),#v246-editor select,#v246-editor textarea{display:block;width:100%;box-sizing:border-box;background:#0a1d2b;color:#fff;border:1px solid #52738b;border-radius:4px;padding:4px}#v246-editor input[type=color]{height:29px;padding:2px}#v246-editor .v246-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}#v246-editor button{background:#24465e;color:white;border:1px solid #7495ad;padding:6px;border-radius:4px;cursor:pointer}#v246-editor [hidden]{display:none!important}#v246-editor button:disabled{opacity:.45;cursor:default}#v246-editor button[aria-pressed=true]{background:#2f86bd;border-color:#9bdcff}#v246-editor .v247-section{border-top:1px solid #41647d;margin-top:9px;padding-top:8px}#v246-editor canvas{display:block;width:100%;height:auto;border:1px solid #52738b;border-radius:5px;background:#71858b}#v246-editor .v247-actions{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}</style>
     <div style="display:flex;justify-content:space-between;align-items:center"><strong id="v246-heading">Communication drawing</strong><button id="v246-close" type="button">Close</button></div>
+    <div class="v247-actions"><button id="v247-select" type="button" aria-pressed="false">Select existing</button><button id="v246-new" type="button">New drawing</button></div>
     <div id="v246-help" style="margin:8px 0;color:#b9d6e7;line-height:1.4"></div>
     <div class="v246-grid"><label id="v246-line-label">Line color<input id="v246-line" type="color" value="#ffffff"></label><label>Line width (px)<input id="v246-width" type="number" min="1" max="12" value="3"></label></div>
     <label>Line style<select id="v246-dash"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
-    <div id="v246-area"><label>Shape<select id="v246-shape"><option value="freehand">Freehand (smooth)</option><option value="ellipse">Ellipse</option><option value="corridor">Corridor</option></select></label><div class="v246-grid"><label>Fill color<input id="v246-fill" type="color" value="#f5ae28"></label><label>Fill opacity (%)<input id="v246-alpha" type="number" min="0" max="100" value="20"></label></div><label id="v246-corridor-row">Corridor width (px at placement)<input id="v246-corridor" type="number" min="12" max="240" value="65"></label></div>
-    <div id="v246-box"><label>Callout text<textarea id="v246-text" rows="3" maxlength="1000">Area of concern</textarea></label><div class="v246-grid"><label>Text color<input id="v246-textcolor" type="color" value="#ffffff"></label><label>Box color<input id="v246-boxcolor" type="color" value="#173953"></label><label>Box border color<input id="v246-boxborder" type="color" value="#80c5f2"></label><label>Box border width<input id="v246-boxborderwidth" type="number" min="0" max="8" value="2"></label><label>Font size<input id="v246-font" type="number" min="10" max="44" value="18"></label><label>Box width (px)<input id="v246-boxwidth" type="number" min="100" max="550" value="220"></label><label>Box opacity (%)<input id="v246-boxalpha" type="number" min="0" max="100" value="95"></label><label><input id="v246-bold" type="checkbox" checked> Bold</label></div></div>
-    <div style="display:flex;gap:6px;margin-top:8px"><button id="v246-apply" type="button">Apply to selected</button><button id="v246-new" type="button">New drawing</button></div>`;
-    document.body.appendChild(e);const el=k=>e.querySelector('#v246-'+k);let apply=null,current='arrow';
-    function help(){el('help').textContent=apply?'Selected drawing. Change its style and click Apply to selected. Drag a callout box or arrow tip to move it.':current==='arrow'?'Drag from the start to the arrow tip. Alt-click an existing arrow to edit its style.':current==='callout'?'Drag from the box’s upper-left corner to the location the arrow should point to (outside the box). Click a placed box to edit it, or drag its box/tip to move it.':'Drag around an area, across an ellipse diagonal, or along a corridor. Release to finish. Alt-click a highlight to edit its style.';el('apply').disabled=!apply;}
-    window.__v246Open=(tool,annotation=null,callback=null)=>{current=tool;apply=callback;e.hidden=false;document.getElementById('spcoa-text-editor')?.setAttribute('hidden','');el('heading').textContent=tool==='highlight'?'Area Highlight':tool==='callout'?'Callout Box':'Arrow';el('area').hidden=tool!=='highlight';el('box').hidden=tool!=='callout';
-        if(annotation){for(const [k,id] of [['color','line'],['width','width'],['borderStyle','dash'],['shape','shape'],['fillColor','fill'],['fillOpacity','alpha'],['corridorWidth','corridor'],['text','text'],['textColor','textcolor'],['backgroundColor','boxcolor'],['boxBorderColor','boxborder'],['boxBorderWidth','boxborderwidth'],['fontSize','font'],['boxWidth','boxwidth'],['opacity','boxalpha']])if(annotation[k]!=null)el(id).value=annotation[k];el('bold').checked=annotation.bold!==false;}
+    <div id="v246-headrow" class="v247-section"><div class="v246-grid"><label>Arrowhead<select id="v246-head"><option value="filled">Filled</option><option value="open">Open</option><option value="double">Double-ended</option></select></label><label>Head size (%)<input id="v246-headsize" type="number" min="50" max="200" step="10" value="100"></label></div></div>
+    <div id="v246-area" class="v247-section"><strong>Area appearance</strong><label>Shape<select id="v246-shape"><option value="freehand">Freehand (smooth)</option><option value="ellipse">Ellipse</option><option value="corridor">Corridor</option></select></label><div class="v246-grid"><label>Fill color<input id="v246-fill" type="color" value="#f5ae28"></label><label>Fill opacity (%)<input id="v246-alpha" type="number" min="0" max="100" value="20"></label></div><label id="v246-corridor-row">Corridor width (px at placement)<input id="v246-corridor" type="number" min="12" max="240" value="65"></label><label id="v246-rotation-row">Ellipse rotation at placement (°)<input id="v246-rotation" type="number" min="-90" max="90" step="5" value="0"></label><label>Fill style<select id="v246-pattern"><option value="solid">Translucent fill</option><option value="hatch">Diagonal hatching</option><option value="cross">Crosshatching</option><option value="outline">Outline only</option></select></label><label id="v246-hatch-row">Hatch spacing (px)<input id="v246-hatchspace" type="number" min="6" max="30" value="12"></label><label>Area label (optional)<input id="v246-arealabel" type="text" maxlength="100" placeholder="Area of concern"></label><div class="v246-grid"><label>Label color<input id="v246-labelcolor" type="color" value="#ffffff"></label><label>Label size<input id="v246-labelsize" type="number" min="10" max="36" value="16"></label></div></div>
+    <div id="v246-box" class="v247-section"><strong>Callout appearance</strong><div class="v247-actions"><button type="button" id="v246-dark">Dark blue</button><button type="button" id="v246-light">Light</button><button type="button" id="v246-alert">High contrast</button></div><label>Connector<select id="v246-connector"><option value="none" selected>No connector (box only)</option><option value="straight">Straight arrow</option><option value="elbow">Elbow arrow</option><option value="leader">Line only</option></select></label><div class="v246-grid"><label>Text alignment<select id="v246-alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label>Box padding<input id="v246-padding" type="number" min="4" max="24" value="10"></label><label>Corner radius<input id="v246-radius" type="number" min="0" max="20" value="7"></label></div><label>Callout text<textarea id="v246-text" rows="3" maxlength="1000">Area of concern</textarea></label><div class="v246-grid"><label>Text color<input id="v246-textcolor" type="color" value="#ffffff"></label><label>Box color<input id="v246-boxcolor" type="color" value="#173953"></label><label>Box border color<input id="v246-boxborder" type="color" value="#80c5f2"></label><label>Box border width<input id="v246-boxborderwidth" type="number" min="0" max="8" value="2"></label><label>Font size<input id="v246-font" type="number" min="10" max="44" value="18"></label><label>Box width (px)<input id="v246-boxwidth" type="number" min="100" max="550" value="220"></label><label>Box opacity (%)<input id="v246-boxalpha" type="number" min="0" max="100" value="95"></label><label><input id="v246-bold" type="checkbox" checked> Bold</label></div></div>
+    <div class="v247-section"><strong>Style preview</strong><canvas id="v246-preview" width="520" height="236" aria-label="Preview of current annotation style"></canvas></div>
+    <div class="v247-actions"><button id="v246-apply" type="button">Apply to selected</button><button id="v246-outline" type="button">Outline only</button></div>`;
+    document.body.appendChild(e);const el=k=>e.querySelector('#v246-'+k);let apply=null,current='arrow';const select=e.querySelector('#v247-select');
+    function selecting(on){select.setAttribute('aria-pressed',String(on));}
+    function geometryControls(){const locked=!!apply&&current==='highlight';el('shape').disabled=locked;el('corridor').disabled=locked;el('rotation').disabled=locked;el('corridor-row').hidden=el('shape').value!=='corridor';el('rotation-row').hidden=el('shape').value!=='ellipse';el('hatch-row').hidden=!['hatch','cross'].includes(el('pattern').value);el('headrow').hidden=current==='highlight'||(current==='callout'&&['none','leader'].includes(el('connector').value));}
+    function preset(bg,fg,edge){el('boxcolor').value=bg;el('textcolor').value=fg;el('boxborder').value=edge;el('line').value=edge;el('boxalpha').value='95';el('boxborderwidth').value='2';preview();}
+    el('dark').onclick=()=>preset('#173953','#ffffff','#80c5f2');el('light').onclick=()=>preset('#ffffff','#142433','#142433');el('alert').onclick=()=>preset('#ffe078','#172433','#b77408');
+    function preview(){const c=el('preview'),ctx=c.getContext('2d');if(!ctx)return;ctx.clearRect(0,0,c.width,c.height);ctx.save();ctx.scale(2,2);ctx.fillStyle='#687d83';ctx.fillRect(0,0,260,118);ctx.strokeStyle='#a2b0ac';ctx.lineWidth=.6;for(let x=0;x<260;x+=32){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,118);ctx.stroke();}for(let y=0;y<118;y+=24){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(260,y);ctx.stroke();}const a={type:current,...spcoaV246Style(current)};let pts=[{x:24,y:88},{x:230,y:30}];if(current==='callout'){a.boxWidth=Math.min(180,a.boxWidth);a.fontSize=Math.min(16,a.fontSize);a.text=a.text.slice(0,75);a.boxPadding=Math.min(10,a.boxPadding);pts=[{x:12,y:7},{x:238,y:105}];}else if(current==='highlight'){a.areaLabelSize=Math.min(14,a.areaLabelSize);pts=a.shape==='ellipse'?[{x:27,y:18},{x:233,y:100}]:a.shape==='corridor'?[{x:31,y:35},{x:100,y:43},{x:165,y:63},{x:226,y:82}]:[{x:20,y:38},{x:70,y:12},{x:145,y:24},{x:225,y:40},{x:240,y:85},{x:145,y:103},{x:45,y:90}];a.corridorWidth=Math.min(a.corridorWidth,50);}spcoaV246Render(ctx,a,pts);ctx.restore();}
+
+    function help(){geometryControls();el('help').textContent=select.getAttribute('aria-pressed')==='true'?'Selection mode: click an existing drawing of this type to edit its style. Choose New drawing to draw again.':apply?'Selected drawing. Change its style and click Apply to selected. Drag a callout box to move it, or drag its connector tip when enabled.':current==='arrow'?'Drag from the start to the arrow tip. Alt-click an existing arrow to edit its style.':current==='callout'?(el('connector').value==='none'?'Click the map to place a standalone box. Click a placed box to edit it or drag to move it. Choose a connector only if needed.':'Drag from the box’s upper-left corner to the target outside the box. Click a placed box to edit it or drag its box/tip to move it.'):'Drag around an area, across an ellipse diagonal, or along a corridor. Release to finish. Alt-click a highlight to edit its style.';el('apply').disabled=!apply;preview();}
+    window.__v246Open=(tool,annotation=null,callback=null)=>{current=tool;apply=callback;selecting(false);e.hidden=false;document.getElementById('spcoa-text-editor')?.setAttribute('hidden','');el('heading').textContent=tool==='highlight'?'Area Highlight':tool==='callout'?'Callout Box':'Arrow';el('area').hidden=tool!=='highlight';el('box').hidden=tool!=='callout';el('headrow').hidden=tool==='highlight';el('outline').hidden=tool!=='highlight';el('head').querySelector('[value=double]').disabled=tool==='callout';if(tool==='callout'&&el('head').value==='double')el('head').value='filled';
+        if(annotation){for(const [id,v] of [['rotation',0],['pattern','solid'],['hatchspace',12],['arealabel',''],['labelcolor','#ffffff'],['labelsize',16],['connector','straight'],['alignment','left'],['padding',10],['radius',7]])el(id).value=v;for(const [k,id] of [['color','line'],['width','width'],['borderStyle','dash'],['headStyle','head'],['headSize','headsize'],['shape','shape'],['fillColor','fill'],['fillOpacity','alpha'],['corridorWidth','corridor'],['ellipseAngle','rotation'],['fillPattern','pattern'],['hatchSpacing','hatchspace'],['areaLabel','arealabel'],['areaLabelColor','labelcolor'],['areaLabelSize','labelsize'],['connector','connector'],['textAlign','alignment'],['boxPadding','padding'],['boxRadius','radius'],['text','text'],['textColor','textcolor'],['backgroundColor','boxcolor'],['boxBorderColor','boxborder'],['boxBorderWidth','boxborderwidth'],['fontSize','font'],['boxWidth','boxwidth'],['opacity','boxalpha']])if(annotation[k]!=null)el(id).value=annotation[k];el('bold').checked=annotation.bold!==false;}
         el('corridor-row').hidden=el('shape').value!=='corridor';help();};
-    el('shape').addEventListener('change',()=>{el('corridor-row').hidden=el('shape').value!=='corridor';});el('close').onclick=()=>{e.hidden=true;apply=null;};el('new').onclick=()=>{apply=null;help();};el('apply').onclick=()=>{if(apply)apply(spcoaV246Style(current));};
+    for(const k of ['shape','pattern'])el(k).addEventListener('change',geometryControls);el('connector').addEventListener('change',help);e.addEventListener('input',preview);e.addEventListener('change',preview);el('close').onclick=()=>{e.hidden=true;apply=null;selecting(false);};el('new').onclick=()=>{apply=null;selecting(false);help();};select.onclick=()=>{apply=null;selecting(select.getAttribute('aria-pressed')!=='true');help();};el('outline').onclick=()=>{el('alpha').value='0';el('pattern').value='outline';geometryControls();preview();};el('apply').onclick=()=>{if(apply)apply(spcoaV246Style(current));};
 }
 spcoaV246Install();
 function spcoaV246Boundary(a,pts){
@@ -267,7 +282,7 @@ function spcoaV246Boundary(a,pts){
     const first=pts[0],last=pts[pts.length-1];
     if(a.shape==='ellipse'){
         const cx=(first.x+last.x)/2,cy=(first.y+last.y)/2,rx=Math.abs(last.x-first.x)/2,ry=Math.abs(last.y-first.y)/2;
-        return Array.from({length:64},(_,i)=>{const t=i*Math.PI/32;return{x:cx+rx*Math.cos(t),y:cy+ry*Math.sin(t)};});
+        const r=(Number(a.ellipseAngle)||0)*Math.PI/180,co=Math.cos(r),si=Math.sin(r);return Array.from({length:64},(_,i)=>{const t=i*Math.PI/32,x=rx*Math.cos(t),y=ry*Math.sin(t);return{x:cx+x*co-y*si,y:cy+x*si+y*co};});
     }
     if(a.shape==='corridor'){
         const r=(a.corridorWidth||65)/2, normals=pts.map((p,i)=>{const q=pts[Math.max(0,i-1)],s=pts[Math.min(pts.length-1,i+1)],dx=s.x-q.x,dy=s.y-q.y,len=Math.hypot(dx,dy)||1;return{x:-dy/len,y:dx/len};});
@@ -294,19 +309,63 @@ function spcoaV246Trace(ctx,a,pts){
 }
 function spcoaV246Arrow(ctx,a,p,q){
     const dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy);if(len<2)return;
-    const angle=Math.atan2(dy,dx),h=Math.min(len*.55,Math.max(12,(a.width||3)*4));ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x-h*Math.cos(angle-.47),q.y-h*Math.sin(angle-.47));ctx.lineTo(q.x-h*Math.cos(angle+.47),q.y-h*Math.sin(angle+.47));ctx.closePath();ctx.fillStyle=a.color||'#ffffff';ctx.fill();
+    const angle=Math.atan2(dy,dx),h=Math.min(len*.45,Math.max(8,Math.max(12,(a.width||3)*4)*(a.headSize??100)/100));
+    const open=a.headStyle==='open',double=a.headStyle==='double'&&a.type==='arrow',ux=dx/len,uy=dy/len;
+    const inset=open?Math.min(len*.2,(a.width||3)*.35):h*Math.cos(.47)*.8;
+    ctx.save();ctx.lineCap='butt';ctx.beginPath();ctx.moveTo(p.x+(double?inset:0)*ux,p.y+(double?inset:0)*uy);ctx.lineTo(q.x-inset*ux,q.y-inset*uy);ctx.stroke();ctx.setLineDash([]);
+    const head=(v,theta,isOpen)=>{ctx.beginPath();ctx.moveTo(v.x-h*Math.cos(theta-.47),v.y-h*Math.sin(theta-.47));ctx.lineTo(v.x,v.y);ctx.lineTo(v.x-h*Math.cos(theta+.47),v.y-h*Math.sin(theta+.47));if(isOpen){ctx.lineJoin='bevel';ctx.stroke();}else{ctx.closePath();ctx.fillStyle=a.color||'#ffffff';ctx.fill();}};
+    head(q,angle,open);if(double)head(p,angle+Math.PI,false);ctx.restore();
+}
+function spcoaV249EnsureConnector(ctx,a,project,unproject){
+    if(a.type!=='callout'||a.connector==='none'||a.points.length!==1)return;
+    const p=project(a.points[0]);if(!p)return;
+    ctx.save();const b=spcoaTextLayout(ctx,a,p.x,p.y);ctx.restore();
+    const target=unproject(b.x+b.w+38,b.y+b.h/2+24);
+    if(target)a.points.push(spcoaClonePoint(target));
+}
+function spcoaV248Connector(a,b,q){
+    if(a.connector==='none')return [];
+    const cx=b.x+b.w/2,cy=b.y+b.h/2,dx=q.x-cx,dy=q.y-cy,ratio=Math.max(Math.abs(dx)/(b.w/2),Math.abs(dy)/(b.h/2));
+    if(ratio<=1)return [];
+    if(a.connector==='elbow'){
+        const horizontal=Math.abs(dx)/(b.w/2)>=Math.abs(dy)/(b.h/2);
+        const p=horizontal?{x:cx+Math.sign(dx)*b.w/2,y:cy}:{x:cx,y:cy+Math.sign(dy)*b.h/2};
+        const m=horizontal?{x:q.x,y:p.y}:{x:p.x,y:q.y};
+        if(Math.hypot(m.x-q.x,m.y-q.y)<12||Math.hypot(m.x-p.x,m.y-p.y)<8)return [p,q];return [p,m,q];
+    }return [{x:cx+dx/ratio,y:cy+dy/ratio},q];
+}
+function spcoaV248Highlight(ctx,a,pts){
+    if(!spcoaV246Trace(ctx,a,pts))return;
+    const p=spcoaV246Boundary(a,pts),box=p.reduce((b,v)=>({x0:Math.min(b.x0,v.x),x1:Math.max(b.x1,v.x),y0:Math.min(b.y0,v.y),y1:Math.max(b.y1,v.y)}),{x0:Infinity,x1:-Infinity,y0:Infinity,y1:-Infinity});
+    const mode=a.fillPattern||'solid',alpha=Math.max(0,Math.min(1,(a.fillOpacity??20)/100));
+    if(mode==='solid'){ctx.fillStyle=a.fillColor||'#f5ae28';ctx.globalAlpha=alpha;ctx.fill();ctx.globalAlpha=1;}
+    if((mode==='hatch'||mode==='cross')&&alpha>0){
+        ctx.save();ctx.clip();ctx.setLineDash([]);ctx.strokeStyle=a.fillColor||'#f5ae28';ctx.lineWidth=1.6;ctx.globalAlpha=alpha;
+        const t=ctx.getTransform(),sx=Math.max(.001,Math.hypot(t.a,t.b)),sy=Math.max(.001,Math.hypot(t.c,t.d)),gap=Math.max(6,Number(a.hatchSpacing)||12);
+        // Cap hatch work to the visible canvas (even when an area extends off-screen).
+        const loX=Math.max(box.x0,-Math.abs(t.e)/sx-20),hiX=Math.min(box.x1,(ctx.canvas.width+Math.abs(t.e))/sx+20),loY=Math.max(box.y0,-Math.abs(t.f)/sy-20),hiY=Math.min(box.y1,(ctx.canvas.height+Math.abs(t.f))/sy+20),h=hiY-loY;
+        if(hiX>loX&&h>0){const step=Math.max(gap,(hiX-loX+h)/1500);ctx.beginPath();for(let x=loX-h;x<=hiX;x+=step){ctx.moveTo(x,hiY);ctx.lineTo(x+h,loY);}if(mode==='cross')for(let x=loX-h;x<=hiX;x+=step){ctx.moveTo(x,loY);ctx.lineTo(x+h,hiY);}ctx.stroke();}ctx.restore();
+        spcoaV246Trace(ctx,a,pts);
+    }
+    ctx.stroke();
+    const label=String(a.areaLabel||'').trim();if(!label)return;
+    const t=ctx.getTransform();const inside=(x,y)=>ctx.isPointInPath(t.a*x+t.c*y+t.e,t.b*x+t.d*y+t.f);
+    let x=(box.x0+box.x1)/2,y=(box.y0+box.y1)/2;if(!inside(x,y)){
+        let best=Infinity;const cx=x,cy=y;for(let j=1;j<12;j++)for(let i=1;i<12;i++){const xx=box.x0+(box.x1-box.x0)*i/12,yy=box.y0+(box.y1-box.y0)*j/12,d=Math.hypot(xx-cx,yy-cy);if(d<best&&inside(xx,yy)){x=xx;y=yy;best=d;}}if(!Number.isFinite(best))return;
+    }
+    ctx.save();ctx.setLineDash([]);ctx.font=`700 ${Math.max(10,Math.min(36,Number(a.areaLabelSize)||16))}px Inter, Arial, sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=3;ctx.fillStyle=a.areaLabelColor||'#ffffff';ctx.strokeStyle=ctx.fillStyle.toLowerCase()==='#000000'?'#ffffff':'#142433';const maxW=Math.max(20,Math.min(400,box.x1-box.x0-12));ctx.strokeText(label,x,y,maxW);ctx.fillText(label,x,y,maxW);ctx.restore();
 }
 function spcoaV246Render(ctx,a,pts){
     if(!spcoaV246IsTool(a.type))return false;if(!pts.length)return true;ctx.save();ctx.strokeStyle=a.color||'#fff';ctx.lineWidth=a.width||3;ctx.lineJoin='round';ctx.lineCap='round';ctx.setLineDash(a.borderStyle==='dashed'?[9,6]:a.borderStyle==='dotted'?[2,6]:[]);
     const p=pts[0],q=pts[pts.length-1];
-    if(a.type==='highlight'){if(spcoaV246Trace(ctx,a,pts)){ctx.fillStyle=a.fillColor||'#f5ae28';ctx.globalAlpha=(a.fillOpacity??20)/100;ctx.fill();ctx.globalAlpha=1;ctx.stroke();}}
+    if(a.type==='highlight'){spcoaV248Highlight(ctx,a,pts);}
     else if(a.type==='arrow'){spcoaV246Arrow(ctx,a,p,q);}
-    else {const b=spcoaTextLayout(ctx,a,p.x,p.y),center={x:p.x+b.w/2,y:p.y+b.h/2},dx=q.x-center.x,dy=q.y-center.y,ratio=Math.max(Math.abs(dx)/(b.w/2),Math.abs(dy)/(b.h/2));if(ratio>1)spcoaV246Arrow(ctx,a,{x:center.x+dx/ratio,y:center.y+dy/ratio},q);ctx.setLineDash([]);spcoaTextBoxDraw(ctx,a,p.x,p.y);ctx.strokeStyle=a.boxBorderColor||'#80c5f2';ctx.lineWidth=Math.max(0,a.boxBorderWidth??2)||1;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(b.x,b.y,b.w,b.h,7);else ctx.rect(b.x,b.y,b.w,b.h);if((a.boxBorderWidth??2)>0)ctx.stroke();}
+    else {const b=spcoaTextLayout(ctx,a,p.x,p.y),line=spcoaV248Connector(a,b,q);if(line.length>1){if(a.connector==='leader'){ctx.beginPath();ctx.moveTo(line[0].x,line[0].y);line.slice(1).forEach(v=>ctx.lineTo(v.x,v.y));ctx.stroke();}else{if(line.length===3){ctx.beginPath();ctx.moveTo(line[0].x,line[0].y);ctx.lineTo(line[1].x,line[1].y);ctx.stroke();}spcoaV246Arrow(ctx,a,line[line.length-2],line[line.length-1]);}}ctx.setLineDash([]);spcoaTextBoxDraw(ctx,a,p.x,p.y);ctx.strokeStyle=a.boxBorderColor||'#80c5f2';ctx.lineWidth=Math.max(0,a.boxBorderWidth??2)||1;ctx.beginPath();const radius=Math.min(b.w/2,b.h/2,Math.max(0,Math.min(20,Number(a.boxRadius??7))));if(ctx.roundRect)ctx.roundRect(b.x,b.y,b.w,b.h,radius);else ctx.rect(b.x,b.y,b.w,b.h);if((a.boxBorderWidth??2)>0)ctx.stroke();}
     ctx.restore();return true;
 }
 function spcoaV246Hit(ctx,a,pts,x,y){
     if(!spcoaV246IsTool(a.type)||!pts.length)return Infinity;
-    if(a.type==='callout'){ctx.save();const b=spcoaTextLayout(ctx,a,pts[0].x,pts[0].y);ctx.restore();if(x>=b.x-5&&x<=b.x+b.w+5&&y>=b.y-5&&y<=b.y+b.h+5)return 0;}
+    if(a.type==='callout'){ctx.save();const b=spcoaTextLayout(ctx,a,pts[0].x,pts[0].y);ctx.restore();if(x>=b.x-5&&x<=b.x+b.w+5&&y>=b.y-5&&y<=b.y+b.h+5)return 0;pts=spcoaV248Connector(a,b,pts[pts.length-1]);}
     if(a.type==='highlight'){ctx.save();const t=ctx.getTransform();const path=spcoaV246Trace(ctx,a,pts);const hit=path&&ctx.isPointInPath(x*t.a+t.e,y*t.d+t.f);ctx.restore();if(hit)return 0;}
     const dist=(p,q)=>{const dx=q.x-p.x,dy=q.y-p.y,d=dx*dx+dy*dy,t=d?Math.max(0,Math.min(1,((x-p.x)*dx+(y-p.y)*dy)/d)):0;return Math.hypot(x-p.x-t*dx,y-p.y-t*dy);};
     let best=Infinity;for(let i=1;i<pts.length;i++)best=Math.min(best,dist(pts[i-1],pts[i]));if(a.type==='highlight'&&pts.length>2)best=Math.min(best,dist(pts[pts.length-1],pts[0]));return best;
@@ -439,7 +498,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V246"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V249"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -5037,7 +5096,7 @@ if (!__MP_CHILD) {
             document.querySelectorAll("#drawing-toolbar .draw-tool[data-tool]").forEach(b=>b.classList.toggle("active",b.dataset.tool===sharedDrawingTool));
             sharedCanvas.classList.toggle("drawing-active",drawingScope.value==="all" && sharedDrawingTool!=="pan" && sharedDrawingTool!=="eraser");
             sharedCanvas.classList.toggle("erasing-active",drawingScope.value==="all" && sharedDrawingTool==="eraser");
-            const hints={pan:"Pan mode",pen:"Drag to draw",cold:"Drag a cold front",warm:"Drag a warm front",stationary:"Drag a stationary front",occluded:"Drag an occluded front",dryline:"Drag a dryline",trough:"Drag a surface trough",high:"Click to place H",low:"Click to place L",eraser:"Click an annotation to erase",textbox:"Click to place text, drag to move, click to edit",arrow:"Drag arrow; Alt-click to edit",callout:"Drag box to target; click box to edit",highlight:"Drag highlight; Alt-click to edit"};
+            const hints={pan:"Pan mode",pen:"Drag to draw",cold:"Drag a cold front",warm:"Drag a warm front",stationary:"Drag a stationary front",occluded:"Drag an occluded front",dryline:"Drag a dryline",trough:"Drag a surface trough",high:"Click to place H",low:"Click to place L",eraser:"Click an annotation to erase",textbox:"Click to place text, drag to move, click to edit",arrow:"Drag arrow; Alt-click to edit",callout:"Click for box only; drag for connector",highlight:"Drag highlight; Alt-click to edit"};
             const h=document.getElementById("draw-hint"); if(h) h.textContent=hints[sharedDrawingTool]||"";
         }
 
@@ -5084,12 +5143,17 @@ if (!__MP_CHILD) {
             if(spcoaV246IsTool(sharedDrawingTool)){
                 const list=sharedAnnotations;
                 for(let i=list.length-1;i>=0;i--){const a=list[i];if(a.type!==sharedDrawingTool)continue;const pts=a.points.map(v=>projectShared(panel,v)).filter(Boolean);
-                    const endpoint=a.type==='callout'&&pts.length>1&&Math.hypot(p.x-pts[pts.length-1].x,p.y-pts[pts.length-1].y)<14;
+                    const endpoint=a.type==='callout'&&a.connector!=='none'&&pts.length>1&&Math.hypot(p.x-pts[pts.length-1].x,p.y-pts[pts.length-1].y)<14;
                     let box=false;if(a.type==='callout'&&pts[0]){sharedCtx.save();const b=spcoaTextLayout(sharedCtx,a,pts[0].x,pts[0].y);sharedCtx.restore();box=p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h;}
-                    if(endpoint||box||(event.altKey&&spcoaV246Hit(sharedCtx,a,pts,p.x,p.y)<14)){
-                        spcoaV246OpenSelection(a,opts=>{if(!sharedAnnotations.includes(a))return;sharedSaveUndo();const {shape,corridorWidth,...style}=opts;Object.assign(a,style);renderSharedOverlay();});
+                    if(endpoint||box||((event.altKey||spcoaV247Editing())&&spcoaV246Hit(sharedCtx,a,pts,p.x,p.y)<14)){
+                        spcoaV246OpenSelection(a,opts=>{if(!sharedAnnotations.includes(a))return;sharedSaveUndo();const {shape,corridorWidth,ellipseAngle,...style}=opts;Object.assign(a,style);spcoaV249EnsureConnector(sharedCtx,a,ll=>projectShared(panel,ll),(x,y)=>unprojectShared(panel,x,y));renderSharedOverlay();});
                         if(endpoint||box){sharedSaveUndo();sharedV246Drag={a,panel,pointerId:event.pointerId,point:endpoint?a.points.length-1:0,dx:box&&!endpoint?p.x-pts[0].x:0,dy:box&&!endpoint?p.y-pts[0].y:0};sharedCanvas.setPointerCapture(event.pointerId);}return;
                     }
+                }
+                if(spcoaV247Editing())return;
+                if(sharedDrawingTool==='callout'){
+                    const style=spcoaV246Style('callout');
+                    if(style.connector==='none'){sharedSaveUndo();sharedAnnotations.push({type:'callout',points:[spcoaClonePoint(ll)],...style});renderSharedOverlay();return;}
                 }
             }
             if(sharedDrawingTool==="textbox"){
@@ -5632,7 +5696,7 @@ if (!__MP_CHILD) {
             const button = event.target.closest("button");
             if (!button) return;
             if (button.id === "spcoa-create-graphic") {document.getElementById('v246-editor')?.setAttribute('hidden','');return;} // Local Graphics Studio button; do not relay to the child.
-            if(button.dataset.tool&&!spcoaV246IsTool(button.dataset.tool))document.getElementById('v246-editor')?.setAttribute('hidden','');
+            if(button.dataset.tool&&!spcoaV246IsTool(button.dataset.tool)){document.getElementById('v246-editor')?.setAttribute('hidden','');document.getElementById('v247-select')?.setAttribute('aria-pressed','false');}
             if (button.id === "save-png") { event.preventDefault(); event.stopImmediatePropagation(); saveCombinedPng(); return; }
             if (button.id === "save-gif") { event.preventDefault(); event.stopImmediatePropagation(); void saveCombinedGif(); return; }
             if (button.id === "save-video") { event.preventDefault(); event.stopImmediatePropagation(); void saveCombinedVideo(); return; }
@@ -6713,6 +6777,17 @@ if (!__MP_CHILD) {
             toolbar.scrollLeft=0;
         }
         spcoaV233InstallResponsiveToolbar();
+        // V247: explicit export row, independent of how drawing tools wrap.
+        function spcoaV247InstallExportRow(){
+            if(!toolbar||document.getElementById('spcoa-v247-export-row'))return;
+            const buttons=['save-png','spcoa-create-graphic','save-video'].map(id=>document.getElementById(id)).filter(Boolean);
+            if(!buttons.length)return;
+            const prior=buttons[0].previousElementSibling;if(prior?.classList.contains('draw-separator'))prior.hidden=true;
+            const row=document.createElement('div');row.id='spcoa-v247-export-row';row.setAttribute('role','group');row.setAttribute('aria-label','Export and sharing');
+            const style=document.createElement('style');style.textContent=`#drawing-toolbar #spcoa-v247-export-row{display:flex;flex:1 0 100%;min-width:0;box-sizing:border-box;flex-wrap:wrap;gap:4px;align-items:center;padding-top:4px;border-top:1px solid #41647d}#drawing-toolbar #spcoa-v247-export-row #draw-hint{margin-left:8px!important;flex:1 1 160px!important;min-width:0}#drawing-toolbar .draw-separator[hidden]{display:none!important}`;document.head.appendChild(style);
+            toolbar.appendChild(row);buttons.forEach(b=>row.appendChild(b));const hint=document.getElementById('draw-hint');if(hint)row.appendChild(hint);
+        }
+        spcoaV247InstallExportRow();
 
         /* =====================================================================================
            V101 — HIGH-QUALITY, PNG-MATCHED MP4 / WEBM EXPORT
@@ -26568,7 +26643,7 @@ function setDrawingTool(tool) {
         const labels = {
             pan: "Pan mode", pen: "Drag to draw", cold: "Drag a cold front", warm: "Drag a warm front",
             stationary: "Drag a stationary front", occluded: "Drag an occluded front", dryline: "Drag a dryline",
-            trough: "Drag a surface trough", high: "Click to place H", low: "Click to place L", eraser: "Click an annotation to erase", textbox: "Click to place text, drag to move, click to edit", arrow:"Drag arrow; Alt-click to edit", callout:"Drag box to target; click box to edit", highlight:"Drag highlight; Alt-click to edit"
+            trough: "Drag a surface trough", high: "Click to place H", low: "Click to place L", eraser: "Click an annotation to erase", textbox: "Click to place text, drag to move, click to edit", arrow:"Drag arrow; Alt-click to edit", callout:"Click for box only; drag for connector", highlight:"Drag highlight; Alt-click to edit"
         };
         drawHint.textContent = labels[tool] || "";
     }
@@ -27985,12 +28060,17 @@ if (drawingToolbar && annotationCanvas) {
         if(spcoaV246IsTool(activeDrawingTool)){
             const rect=annotationCanvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
             for(let i=annotations.length-1;i>=0;i--){const a=annotations[i];if(a.type!==activeDrawingTool)continue;const pts=annotationScreenPoints(a);
-                const endpoint=a.type==='callout'&&pts.length>1&&Math.hypot(x-pts[pts.length-1].x,y-pts[pts.length-1].y)<14;
+                const endpoint=a.type==='callout'&&a.connector!=='none'&&pts.length>1&&Math.hypot(x-pts[pts.length-1].x,y-pts[pts.length-1].y)<14;
                 let box=false;if(a.type==='callout'&&pts[0]){annotationCtx.save();const b=spcoaTextLayout(annotationCtx,a,pts[0].x,pts[0].y);annotationCtx.restore();box=x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h;}
-                if(endpoint||box||(event.altKey&&spcoaV246Hit(annotationCtx,a,pts,x,y)<14)){
-                    spcoaV246OpenSelection(a,opts=>{if(!annotations.includes(a))return;saveAnnotationUndo();const {shape,corridorWidth,...style}=opts;Object.assign(a,style);renderAnnotations();window.__mpSendAnnotationState?.();});
+                if(endpoint||box||((event.altKey||spcoaV247Editing())&&spcoaV246Hit(annotationCtx,a,pts,x,y)<14)){
+                    spcoaV246OpenSelection(a,opts=>{if(!annotations.includes(a))return;saveAnnotationUndo();const {shape,corridorWidth,ellipseAngle,...style}=opts;Object.assign(a,style);spcoaV249EnsureConnector(annotationCtx,a,ll=>map.project(ll),(x,y)=>map.unproject([x,y]));renderAnnotations();window.__mpSendAnnotationState?.();});
                     if(endpoint||box){saveAnnotationUndo();spcoaV246Drag={a,pointerId:event.pointerId,point:endpoint?a.points.length-1:0,dx:box&&!endpoint?x-pts[0].x:0,dy:box&&!endpoint?y-pts[0].y:0};annotationCanvas.setPointerCapture(event.pointerId);}return;
                 }
+            }
+            if(spcoaV247Editing())return;
+            if(activeDrawingTool==='callout'){
+                const style=spcoaV246Style('callout');
+                if(style.connector==='none'){saveAnnotationUndo();annotations.push({type:'callout',points:[spcoaClonePoint(ll)],...style});renderAnnotations();window.__mpSendAnnotationState?.();return;}
             }
         }
         if(activeDrawingTool === "textbox"){
