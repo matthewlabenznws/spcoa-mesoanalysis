@@ -1,4 +1,4 @@
-/* V243: Graphics Studio compact side-by-side or in-map radar legends; original radar palette unchanged. */
+/* V245: Graphics Studio public radar legend title; preserve original radar palette and technical titles. */
 /* V239: Studio-only parameter-specific descriptive legends and editable labels; preserve original palette geometry and values. */
 /* V234: Graphics Studio clean banner-free composition, selectable element placement and optional text branding. */
 /* V233: responsive top drawing toolbar; no horizontal scrolling, wrap only when necessary. */
@@ -348,7 +348,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V243"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V245"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -6088,7 +6088,7 @@ if (!__MP_CHILD) {
             if(values.length<2||!values.every((v,i)=>Number.isFinite(v)&&(i===0||v>values[i-1]))||/direction|categor|precipitation type|weather type/i.test(spec?.title||''))return [];
             const type=spec.fieldType||(/snow squall/i.test(spec.title)?'snow_squall':/dewpoint/i.test(spec.title)?'dewpoint':/downdraft|dcape/i.test(spec.title)?'dcape':'');
             if(type==='radar_reflectivity'){
-                const words=new Map([[10,'Very light'],[30,'Moderate'],[50,'Heavy'],[70,'Very high']]);
+                const words=new Map([[10,'Very light'],[30,'Moderate'],[50,'Heavy'],[70,'Extreme']]);
                 return ticks.flatMap((tick,i)=>words.has(values[i])?[{...tick,description:words.get(values[i])}]:[]);
             }
             let words=['Lower values','Higher values'], targets=null;
@@ -6134,7 +6134,15 @@ if (!__MP_CHILD) {
             const ctx=c.getContext('2d'),pad=below?18:20,barX=pad,barW=c.width-2*pad,barY=42,barH=28;
             if(!below){ctx.fillStyle=theme.bg;ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle=theme.muted;ctx.lineWidth=1;ctx.strokeRect(.5,.5,c.width-1,c.height-1);}
             ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=theme.ink;ctx.font='600 26px Arial,sans-serif';
-            let title=String(spec.title||''),titleSize=26;while(ctx.measureText(title).width>barW&&titleSize>14){ctx.font=`600 ${--titleSize}px Arial,sans-serif`;}
+            // V245: public-facing wording for descriptive radar legends only.
+            // Retain source uncertainty and the technical title in numeric-only mode.
+            let title=String(spec.title||'');
+            if(radar&&mode!=='numeric'&&descriptions.length){
+                const qualifier=/approximate IEM scale/i.test(title)?'approx. IEM scale':/estimated/i.test(title)?'estimated':'';
+                const detail=[numeric?'dBZ':'',qualifier].filter(Boolean).join(' · ');
+                title='Precipitation Intensity'+(detail?' ('+detail+')':'');
+            }
+            let titleSize=26;while(ctx.measureText(title).width>barW&&titleSize>14){ctx.font=`600 ${--titleSize}px Arial,sans-serif`;}
             ctx.fillText(title,c.width/2,21,barW);
             const colors=spec.colors,b=spec.bounds;
             const proportional=Array.isArray(b)&&b.length===colors.length+1&&Number.isFinite(b[0])&&Number.isFinite(b[b.length-1])&&b[b.length-1]>b[0];
