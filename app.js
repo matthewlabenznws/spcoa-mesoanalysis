@@ -1,3 +1,4 @@
+/* V246: Arrow, Callout and geographic Area Highlight tools in Active/All Panels. */
 /* V245: Graphics Studio public radar legend title; preserve original radar palette and technical titles. */
 /* V239: Studio-only parameter-specific descriptive legends and editable labels; preserve original palette geometry and values. */
 /* V234: Graphics Studio clean banner-free composition, selectable element placement and optional text branding. */
@@ -222,6 +223,96 @@ function spcoaInstallTextBoxUI(){
     });
 }
 spcoaInstallTextBoxUI();
+/* V246: geographic communication annotations. Geometry lives in the existing
+ * points array so all history, shared panels and export paths use the same data. */
+function spcoaV246IsTool(t){return ['arrow','callout','highlight'].includes(t);}
+function spcoaV246Root(){try{if(window.parent!==window&&window.parent.document.getElementById('v246-editor'))return window.parent.document;}catch(_){}return document;}
+function spcoaV246Style(tool){
+    const root=spcoaV246Root(),get=(k,d)=>root.getElementById('v246-'+k)?.value??d;
+    const num=(k,d,min,max)=>Math.max(min,Math.min(max,Number(get(k,d))|| (Number(get(k,d))===0?0:d)));
+    const color=(k,d)=>/^#[0-9a-f]{6}$/i.test(get(k,d))?get(k,d):d;
+    return {color:color('line','#ffffff'),width:num('width',3,1,12),borderStyle:get('dash','solid'),
+        shape:get('shape','freehand'),fillColor:color('fill','#f5ae28'),fillOpacity:num('alpha',20,0,100),corridorWidth:num('corridor',65,12,240),
+        text:String(get('text','Area of concern')).slice(0,1000)||'Area of concern',textColor:color('textcolor','#ffffff'),
+        backgroundColor:color('boxcolor','#173953'),boxBorderColor:color('boxborder','#80c5f2'),boxBorderWidth:num('boxborderwidth',2,0,8),fontSize:num('font',18,10,44),boxWidth:num('boxwidth',220,100,550),opacity:num('boxalpha',95,0,100),bold:!!root.getElementById('v246-bold')?.checked};
+}
+function spcoaV246Install(){
+    const toolbar=document.getElementById('drawing-toolbar');if(!toolbar||document.getElementById('v246-arrow'))return;
+    let anchor=document.getElementById('spcoa-text-tool')||toolbar.querySelector('[data-tool="pen"]');
+    for(const [tool,label] of [['arrow','Arrow'],['callout','Callout'],['highlight','Highlight']]){
+        const b=document.createElement('button');b.type='button';b.id='v246-'+tool;b.dataset.tool=tool;b.className='draw-tool';b.textContent=label;b.title='Communication '+label.toLowerCase()+' tool';
+        if(anchor)anchor.insertAdjacentElement('afterend',b);else toolbar.appendChild(b);anchor=b;
+        b.addEventListener('click',()=>{if(!__MP_CHILD||window.parent===window)window.__v246Open?.(tool);});
+    }
+    const e=document.createElement('section');e.id='v246-editor';e.hidden=true;e.setAttribute('aria-label','Communication drawing settings');
+    e.style.cssText='position:fixed;right:16px;top:92px;z-index:999999;width:300px;max-width:calc(100vw - 32px);max-height:calc(100vh - 110px);overflow:auto;box-sizing:border-box;padding:12px;border:1px solid #769bb6;border-radius:8px;background:#122a3b;color:#eef7fc;box-shadow:0 8px 24px #0008;font:12px Inter,Arial,sans-serif';
+    e.innerHTML=`<style>#v246-editor label{display:block;margin:5px 0}#v246-editor input:not([type=checkbox]),#v246-editor select,#v246-editor textarea{display:block;width:100%;box-sizing:border-box;background:#0a1d2b;color:#fff;border:1px solid #52738b;border-radius:4px;padding:4px}#v246-editor input[type=color]{height:29px;padding:2px}#v246-editor .v246-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}#v246-editor button{background:#24465e;color:white;border:1px solid #7495ad;padding:6px;border-radius:4px;cursor:pointer}#v246-editor [hidden]{display:none!important}</style>
+    <div style="display:flex;justify-content:space-between;align-items:center"><strong id="v246-heading">Communication drawing</strong><button id="v246-close" type="button">Close</button></div>
+    <div id="v246-help" style="margin:8px 0;color:#b9d6e7;line-height:1.4"></div>
+    <div class="v246-grid"><label id="v246-line-label">Line color<input id="v246-line" type="color" value="#ffffff"></label><label>Line width (px)<input id="v246-width" type="number" min="1" max="12" value="3"></label></div>
+    <label>Line style<select id="v246-dash"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
+    <div id="v246-area"><label>Shape<select id="v246-shape"><option value="freehand">Freehand (smooth)</option><option value="ellipse">Ellipse</option><option value="corridor">Corridor</option></select></label><div class="v246-grid"><label>Fill color<input id="v246-fill" type="color" value="#f5ae28"></label><label>Fill opacity (%)<input id="v246-alpha" type="number" min="0" max="100" value="20"></label></div><label id="v246-corridor-row">Corridor width (px at placement)<input id="v246-corridor" type="number" min="12" max="240" value="65"></label></div>
+    <div id="v246-box"><label>Callout text<textarea id="v246-text" rows="3" maxlength="1000">Area of concern</textarea></label><div class="v246-grid"><label>Text color<input id="v246-textcolor" type="color" value="#ffffff"></label><label>Box color<input id="v246-boxcolor" type="color" value="#173953"></label><label>Box border color<input id="v246-boxborder" type="color" value="#80c5f2"></label><label>Box border width<input id="v246-boxborderwidth" type="number" min="0" max="8" value="2"></label><label>Font size<input id="v246-font" type="number" min="10" max="44" value="18"></label><label>Box width (px)<input id="v246-boxwidth" type="number" min="100" max="550" value="220"></label><label>Box opacity (%)<input id="v246-boxalpha" type="number" min="0" max="100" value="95"></label><label><input id="v246-bold" type="checkbox" checked> Bold</label></div></div>
+    <div style="display:flex;gap:6px;margin-top:8px"><button id="v246-apply" type="button">Apply to selected</button><button id="v246-new" type="button">New drawing</button></div>`;
+    document.body.appendChild(e);const el=k=>e.querySelector('#v246-'+k);let apply=null,current='arrow';
+    function help(){el('help').textContent=apply?'Selected drawing. Change its style and click Apply to selected. Drag a callout box or arrow tip to move it.':current==='arrow'?'Drag from the start to the arrow tip. Alt-click an existing arrow to edit its style.':current==='callout'?'Drag from the box’s upper-left corner to the location the arrow should point to (outside the box). Click a placed box to edit it, or drag its box/tip to move it.':'Drag around an area, across an ellipse diagonal, or along a corridor. Release to finish. Alt-click a highlight to edit its style.';el('apply').disabled=!apply;}
+    window.__v246Open=(tool,annotation=null,callback=null)=>{current=tool;apply=callback;e.hidden=false;document.getElementById('spcoa-text-editor')?.setAttribute('hidden','');el('heading').textContent=tool==='highlight'?'Area Highlight':tool==='callout'?'Callout Box':'Arrow';el('area').hidden=tool!=='highlight';el('box').hidden=tool!=='callout';
+        if(annotation){for(const [k,id] of [['color','line'],['width','width'],['borderStyle','dash'],['shape','shape'],['fillColor','fill'],['fillOpacity','alpha'],['corridorWidth','corridor'],['text','text'],['textColor','textcolor'],['backgroundColor','boxcolor'],['boxBorderColor','boxborder'],['boxBorderWidth','boxborderwidth'],['fontSize','font'],['boxWidth','boxwidth'],['opacity','boxalpha']])if(annotation[k]!=null)el(id).value=annotation[k];el('bold').checked=annotation.bold!==false;}
+        el('corridor-row').hidden=el('shape').value!=='corridor';help();};
+    el('shape').addEventListener('change',()=>{el('corridor-row').hidden=el('shape').value!=='corridor';});el('close').onclick=()=>{e.hidden=true;apply=null;};el('new').onclick=()=>{apply=null;help();};el('apply').onclick=()=>{if(apply)apply(spcoaV246Style(current));};
+}
+spcoaV246Install();
+function spcoaV246Boundary(a,pts){
+    if(pts.length<2)return pts;if(a.finalGeometry)return pts;
+    const first=pts[0],last=pts[pts.length-1];
+    if(a.shape==='ellipse'){
+        const cx=(first.x+last.x)/2,cy=(first.y+last.y)/2,rx=Math.abs(last.x-first.x)/2,ry=Math.abs(last.y-first.y)/2;
+        return Array.from({length:64},(_,i)=>{const t=i*Math.PI/32;return{x:cx+rx*Math.cos(t),y:cy+ry*Math.sin(t)};});
+    }
+    if(a.shape==='corridor'){
+        const r=(a.corridorWidth||65)/2, normals=pts.map((p,i)=>{const q=pts[Math.max(0,i-1)],s=pts[Math.min(pts.length-1,i+1)],dx=s.x-q.x,dy=s.y-q.y,len=Math.hypot(dx,dy)||1;return{x:-dy/len,y:dx/len};});
+        const left=pts.map((p,i)=>({x:p.x+normals[i].x*r,y:p.y+normals[i].y*r})),right=pts.map((p,i)=>({x:p.x-normals[i].x*r,y:p.y-normals[i].y*r})).reverse();
+        const arc=(p,n)=>Array.from({length:9},(_,i)=>{const t=Math.atan2(n.y,n.x)-Math.PI*i/8;return{x:p.x+r*Math.cos(t),y:p.y+r*Math.sin(t)};});
+        const n=normals[0];return [...left,...arc(last,normals[normals.length-1]),...right,...arc(first,{x:-n.x,y:-n.y})];
+    }return pts;
+}
+function spcoaV246Finalize(a,project,unproject){
+    if(!spcoaV246IsTool(a.type))return true;if(a.points.length<2)return false;
+    if(a.type!=='highlight'){const p=project(a.points[0]),q=project(a.points[a.points.length-1]);if(!p||!q||Math.hypot(p.x-q.x,p.y-q.y)<3)return false;a.points=[a.points[0],a.points[a.points.length-1]];return true;}
+    if(a.shape==='freehand'&&a.points.length<3)return false;
+    const screen=a.points.map(project).filter(Boolean);if(screen.length<2)return false;
+    const boundary=spcoaV246Boundary(a,screen);if(boundary.length<3)return false;
+    const area=Math.abs(boundary.reduce((s,p,i)=>{const q=boundary[(i+1)%boundary.length];return s+p.x*q.y-q.x*p.y;},0))/2;if(area<20)return false;
+    const geo=boundary.map(p=>unproject(p.x,p.y));if(geo.some(p=>!p))return false;a.points=geo.map(spcoaClonePoint);a.finalGeometry=true;return true;
+}
+function spcoaV246Trace(ctx,a,pts){
+    const p=spcoaV246Boundary(a,pts);if(p.length<3)return false;ctx.beginPath();
+    if(a.shape==='freehand'||a.shape==='corridor'){
+        const mid=(u,v)=>({x:(u.x+v.x)/2,y:(u.y+v.y)/2});const m=mid(p[p.length-1],p[0]);ctx.moveTo(m.x,m.y);
+        p.forEach((v,i)=>{const n=mid(v,p[(i+1)%p.length]);ctx.quadraticCurveTo(v.x,v.y,n.x,n.y);});
+    }else{ctx.moveTo(p[0].x,p[0].y);p.slice(1).forEach(v=>ctx.lineTo(v.x,v.y));}ctx.closePath();return true;
+}
+function spcoaV246Arrow(ctx,a,p,q){
+    const dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy);if(len<2)return;
+    const angle=Math.atan2(dy,dx),h=Math.min(len*.55,Math.max(12,(a.width||3)*4));ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x-h*Math.cos(angle-.47),q.y-h*Math.sin(angle-.47));ctx.lineTo(q.x-h*Math.cos(angle+.47),q.y-h*Math.sin(angle+.47));ctx.closePath();ctx.fillStyle=a.color||'#ffffff';ctx.fill();
+}
+function spcoaV246Render(ctx,a,pts){
+    if(!spcoaV246IsTool(a.type))return false;if(!pts.length)return true;ctx.save();ctx.strokeStyle=a.color||'#fff';ctx.lineWidth=a.width||3;ctx.lineJoin='round';ctx.lineCap='round';ctx.setLineDash(a.borderStyle==='dashed'?[9,6]:a.borderStyle==='dotted'?[2,6]:[]);
+    const p=pts[0],q=pts[pts.length-1];
+    if(a.type==='highlight'){if(spcoaV246Trace(ctx,a,pts)){ctx.fillStyle=a.fillColor||'#f5ae28';ctx.globalAlpha=(a.fillOpacity??20)/100;ctx.fill();ctx.globalAlpha=1;ctx.stroke();}}
+    else if(a.type==='arrow'){spcoaV246Arrow(ctx,a,p,q);}
+    else {const b=spcoaTextLayout(ctx,a,p.x,p.y),center={x:p.x+b.w/2,y:p.y+b.h/2},dx=q.x-center.x,dy=q.y-center.y,ratio=Math.max(Math.abs(dx)/(b.w/2),Math.abs(dy)/(b.h/2));if(ratio>1)spcoaV246Arrow(ctx,a,{x:center.x+dx/ratio,y:center.y+dy/ratio},q);ctx.setLineDash([]);spcoaTextBoxDraw(ctx,a,p.x,p.y);ctx.strokeStyle=a.boxBorderColor||'#80c5f2';ctx.lineWidth=Math.max(0,a.boxBorderWidth??2)||1;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(b.x,b.y,b.w,b.h,7);else ctx.rect(b.x,b.y,b.w,b.h);if((a.boxBorderWidth??2)>0)ctx.stroke();}
+    ctx.restore();return true;
+}
+function spcoaV246Hit(ctx,a,pts,x,y){
+    if(!spcoaV246IsTool(a.type)||!pts.length)return Infinity;
+    if(a.type==='callout'){ctx.save();const b=spcoaTextLayout(ctx,a,pts[0].x,pts[0].y);ctx.restore();if(x>=b.x-5&&x<=b.x+b.w+5&&y>=b.y-5&&y<=b.y+b.h+5)return 0;}
+    if(a.type==='highlight'){ctx.save();const t=ctx.getTransform();const path=spcoaV246Trace(ctx,a,pts);const hit=path&&ctx.isPointInPath(x*t.a+t.e,y*t.d+t.f);ctx.restore();if(hit)return 0;}
+    const dist=(p,q)=>{const dx=q.x-p.x,dy=q.y-p.y,d=dx*dx+dy*dy,t=d?Math.max(0,Math.min(1,((x-p.x)*dx+(y-p.y)*dy)/d)):0;return Math.hypot(x-p.x-t*dx,y-p.y-t*dy);};
+    let best=Infinity;for(let i=1;i<pts.length;i++)best=Math.min(best,dist(pts[i-1],pts[i]));if(a.type==='highlight'&&pts.length>2)best=Math.min(best,dist(pts[pts.length-1],pts[0]));return best;
+}
+function spcoaV246OpenSelection(a,callback){try{const w=window.parent!==window&&window.parent.__v246Open?window.parent:window;w.__v246Open?.(a.type,a,callback);}catch(_){} }
+
 
 // SCP contour lines use the same blue-to-purple contour colors as SRH.
 // Map the ranked SCP contour levels onto the SRH contour color progression,
@@ -348,7 +439,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V245"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V246"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -4891,6 +4982,7 @@ if (!__MP_CHILD) {
             sharedCtx.save();
             sharedCtx.beginPath(); sharedCtx.rect(g.x,g.y,g.width,g.height); sharedCtx.clip();
 
+            if(spcoaV246Render(sharedCtx,annotation,pts)){sharedCtx.restore();return;}
             if (annotation.type === "textbox") {
                 spcoaTextBoxDraw(sharedCtx,annotation,pts[0].x,pts[0].y);
                 sharedCtx.restore();return;
@@ -4945,7 +5037,7 @@ if (!__MP_CHILD) {
             document.querySelectorAll("#drawing-toolbar .draw-tool[data-tool]").forEach(b=>b.classList.toggle("active",b.dataset.tool===sharedDrawingTool));
             sharedCanvas.classList.toggle("drawing-active",drawingScope.value==="all" && sharedDrawingTool!=="pan" && sharedDrawingTool!=="eraser");
             sharedCanvas.classList.toggle("erasing-active",drawingScope.value==="all" && sharedDrawingTool==="eraser");
-            const hints={pan:"Pan mode",pen:"Drag to draw",cold:"Drag a cold front",warm:"Drag a warm front",stationary:"Drag a stationary front",occluded:"Drag an occluded front",dryline:"Drag a dryline",trough:"Drag a surface trough",high:"Click to place H",low:"Click to place L",eraser:"Click an annotation to erase",textbox:"Click to place text, drag to move, click to edit"};
+            const hints={pan:"Pan mode",pen:"Drag to draw",cold:"Drag a cold front",warm:"Drag a warm front",stationary:"Drag a stationary front",occluded:"Drag an occluded front",dryline:"Drag a dryline",trough:"Drag a surface trough",high:"Click to place H",low:"Click to place L",eraser:"Click an annotation to erase",textbox:"Click to place text, drag to move, click to edit",arrow:"Drag arrow; Alt-click to edit",callout:"Drag box to target; click box to edit",highlight:"Drag highlight; Alt-click to edit"};
             const h=document.getElementById("draw-hint"); if(h) h.textContent=hints[sharedDrawingTool]||"";
         }
 
@@ -4960,7 +5052,8 @@ if (!__MP_CHILD) {
             sharedAnnotations.forEach((a,idx)=>{
                 const pts=(a.points||[]).map(ll=>projectShared(panelIndex,ll)).filter(Boolean);
                 let d=Infinity;
-                if(a.type==="textbox") {if(spcoaTextBoxHit(sharedCtx,a,pts[0],x,y))d=0;}
+                if(spcoaV246IsTool(a.type))d=spcoaV246Hit(sharedCtx,a,pts,x,y);
+                else if(a.type==="textbox") {if(spcoaTextBoxHit(sharedCtx,a,pts[0],x,y))d=0;}
                 else if(a.type==="high"||a.type==="low"){if(pts[0])d=Math.hypot(x-pts[0].x,y-pts[0].y);}
                 else for(let j=1;j<pts.length;j++)d=Math.min(d,sharedPointSegmentDistance(x,y,pts[j-1].x,pts[j-1].y,pts[j].x,pts[j].y));
                 if(d<bestD){bestD=d;best=idx;}
@@ -4973,7 +5066,7 @@ if (!__MP_CHILD) {
             return {x:event.clientX-r.left,y:event.clientY-r.top};
         }
 
-        let sharedTextDrag=null;
+        let sharedTextDrag=null,sharedV246Drag=null;
         window.__spcoaTextApplyEdit=(target,opts)=>{
             if(target.shared && sharedAnnotations[target.index]?.type==="textbox"){
                 sharedSaveUndo();Object.assign(sharedAnnotations[target.index],opts);renderSharedOverlay();
@@ -4988,6 +5081,17 @@ if (!__MP_CHILD) {
             const p=canvasXY(event),panel=panelAtCanvasPoint(p.x,p.y); if(panel<0)return;
             if(sharedDrawingTool==="eraser"){eraseSharedAt(panel,p.x,p.y);return;}
             const ll=unprojectShared(panel,p.x,p.y); if(!ll)return;
+            if(spcoaV246IsTool(sharedDrawingTool)){
+                const list=sharedAnnotations;
+                for(let i=list.length-1;i>=0;i--){const a=list[i];if(a.type!==sharedDrawingTool)continue;const pts=a.points.map(v=>projectShared(panel,v)).filter(Boolean);
+                    const endpoint=a.type==='callout'&&pts.length>1&&Math.hypot(p.x-pts[pts.length-1].x,p.y-pts[pts.length-1].y)<14;
+                    let box=false;if(a.type==='callout'&&pts[0]){sharedCtx.save();const b=spcoaTextLayout(sharedCtx,a,pts[0].x,pts[0].y);sharedCtx.restore();box=p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h;}
+                    if(endpoint||box||(event.altKey&&spcoaV246Hit(sharedCtx,a,pts,p.x,p.y)<14)){
+                        spcoaV246OpenSelection(a,opts=>{if(!sharedAnnotations.includes(a))return;sharedSaveUndo();const {shape,corridorWidth,...style}=opts;Object.assign(a,style);renderSharedOverlay();});
+                        if(endpoint||box){sharedSaveUndo();sharedV246Drag={a,panel,pointerId:event.pointerId,point:endpoint?a.points.length-1:0,dx:box&&!endpoint?p.x-pts[0].x:0,dy:box&&!endpoint?p.y-pts[0].y:0};sharedCanvas.setPointerCapture(event.pointerId);}return;
+                    }
+                }
+            }
             if(sharedDrawingTool==="textbox"){
                 let hit=-1;
                 for(let i=sharedAnnotations.length-1;i>=0;i--){
@@ -5009,10 +5113,12 @@ if (!__MP_CHILD) {
             }
             sharedPointerId=event.pointerId;sharedSourcePanel=panel;sharedCanvas.setPointerCapture(event.pointerId);
             sharedCurrentAnnotation={type:sharedDrawingTool,points:[ll],color:document.getElementById("draw-color")?.value||"#ff3030",width:Math.max(1,Math.min(12,Number(document.getElementById("draw-width")?.value)||4))};
+            if(spcoaV246IsTool(sharedDrawingTool))Object.assign(sharedCurrentAnnotation,spcoaV246Style(sharedDrawingTool));
             renderSharedOverlay();
         });
 
         sharedCanvas.addEventListener("pointermove",event=>{
+            if(sharedV246Drag&&event.pointerId===sharedV246Drag.pointerId){const d=sharedV246Drag,p=canvasXY(event),ll=unprojectShared(d.panel,p.x-d.dx,p.y-d.dy);if(ll&&sharedAnnotations.includes(d.a)){d.a.points[d.point]=ll;renderSharedOverlay();}return;}
             if(sharedTextDrag && event.pointerId===sharedTextDrag.pointerId){
                 const p=canvasXY(event),ll=unprojectShared(sharedTextDrag.panel,p.x,p.y);
                 if(ll && sharedAnnotations[sharedTextDrag.index]){
@@ -5025,17 +5131,19 @@ if (!__MP_CHILD) {
             const p=canvasXY(event),ll=unprojectShared(sharedSourcePanel,p.x,p.y); if(!ll)return;
             const pts=sharedCurrentAnnotation.points,last=pts[pts.length-1];
             const a=projectShared(sharedSourcePanel,last),b=projectShared(sharedSourcePanel,ll);
-            if(a&&b&&Math.hypot(b.x-a.x,b.y-a.y)>=3){pts.push(ll);renderSharedOverlay();}
+            if(a&&b&&Math.hypot(b.x-a.x,b.y-a.y)>=3){if(spcoaV246IsTool(sharedCurrentAnnotation.type)&&(sharedCurrentAnnotation.type!=='highlight'||sharedCurrentAnnotation.shape==='ellipse')){pts[1]=ll;}else pts.push(ll);renderSharedOverlay();}
         });
 
         function finishSharedDrawing(event){
+            if(sharedV246Drag&&event.pointerId===sharedV246Drag.pointerId){try{sharedCanvas.releasePointerCapture(event.pointerId);}catch(_){}sharedV246Drag=null;renderSharedOverlay();return;}
             if(sharedTextDrag && event.pointerId===sharedTextDrag.pointerId){
                 try{sharedCanvas.releasePointerCapture(event.pointerId);}catch(_){}
                 sharedTextDrag=null;renderSharedOverlay();return;
             }
             if(!sharedCurrentAnnotation||event.pointerId!==sharedPointerId)return;
             event.preventDefault();
-            if(sharedCurrentAnnotation.points.length>=2){sharedSaveUndo();sharedAnnotations.push(sharedCurrentAnnotation);}
+            if(spcoaV246IsTool(sharedCurrentAnnotation.type)&&event.type==='pointerup'&&(sharedCurrentAnnotation.type!=='highlight'||sharedCurrentAnnotation.shape==='ellipse')){const p=canvasXY(event),ll=unprojectShared(sharedSourcePanel,p.x,p.y);if(ll)sharedCurrentAnnotation.points[1]=ll;}
+            if(sharedCurrentAnnotation.points.length>=2&&(!spcoaV246IsTool(sharedCurrentAnnotation.type)||(event.type==='pointerup'&&spcoaV246Finalize(sharedCurrentAnnotation,ll=>projectShared(sharedSourcePanel,ll),(x,y)=>unprojectShared(sharedSourcePanel,x,y))))){sharedSaveUndo();sharedAnnotations.push(sharedCurrentAnnotation);}
             sharedCurrentAnnotation=null;sharedPointerId=null;sharedSourcePanel=-1;
             try{sharedCanvas.releasePointerCapture(event.pointerId);}catch(_){}
             renderSharedOverlay();
@@ -5523,7 +5631,8 @@ if (!__MP_CHILD) {
         toolbar.addEventListener("click", event => {
             const button = event.target.closest("button");
             if (!button) return;
-            if (button.id === "spcoa-create-graphic") return; // Local Graphics Studio button; do not relay to the child.
+            if (button.id === "spcoa-create-graphic") {document.getElementById('v246-editor')?.setAttribute('hidden','');return;} // Local Graphics Studio button; do not relay to the child.
+            if(button.dataset.tool&&!spcoaV246IsTool(button.dataset.tool))document.getElementById('v246-editor')?.setAttribute('hidden','');
             if (button.id === "save-png") { event.preventDefault(); event.stopImmediatePropagation(); saveCombinedPng(); return; }
             if (button.id === "save-gif") { event.preventDefault(); event.stopImmediatePropagation(); void saveCombinedGif(); return; }
             if (button.id === "save-video") { event.preventDefault(); event.stopImmediatePropagation(); void saveCombinedVideo(); return; }
@@ -5988,7 +6097,7 @@ if (!__MP_CHILD) {
                 });
                 if(studio){
                     return {panels:await Promise.all(captures.map(async c=>{
-                        if(!c || typeof c.png!=="string" || !Number.isFinite(c.mapH) || !Array.isArray(c.footerItems))throw new Error("Panel needs V242. Hard refresh the viewer and try again.");
+                        if(!c || typeof c.png!=="string" || !Number.isFinite(c.mapH) || !Array.isArray(c.footerItems))throw new Error("Panel needs V246. Hard refresh the viewer and try again.");
                         return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};
                     }))};
                 }
@@ -26459,7 +26568,7 @@ function setDrawingTool(tool) {
         const labels = {
             pan: "Pan mode", pen: "Drag to draw", cold: "Drag a cold front", warm: "Drag a warm front",
             stationary: "Drag a stationary front", occluded: "Drag an occluded front", dryline: "Drag a dryline",
-            trough: "Drag a surface trough", high: "Click to place H", low: "Click to place L", eraser: "Click an annotation to erase", textbox: "Click to place text, drag to move, click to edit"
+            trough: "Drag a surface trough", high: "Click to place H", low: "Click to place L", eraser: "Click an annotation to erase", textbox: "Click to place text, drag to move, click to edit", arrow:"Drag arrow; Alt-click to edit", callout:"Drag box to target; click box to edit", highlight:"Drag highlight; Alt-click to edit"
         };
         drawHint.textContent = labels[tool] || "";
     }
@@ -26604,6 +26713,7 @@ function renderFront(annotation, points) {
 
 function renderAnnotation(annotation) {
     if (!annotationCtx) return;
+    if(spcoaV246IsTool(annotation.type)){spcoaV246Render(annotationCtx,annotation,annotationScreenPoints(annotation));return;}
     if (annotation.type === "textbox") {
         const p=map.project(annotation.points[0]);
         spcoaTextBoxDraw(annotationCtx,annotation,p.x,p.y);
@@ -26670,6 +26780,7 @@ function pointSegmentDistance(px, py, ax, ay, bx, by) {
 function annotationDistance(annotation, x, y) {
     const pts = annotationScreenPoints(annotation);
     if (!pts.length) return Infinity;
+    if(spcoaV246IsTool(annotation.type))return spcoaV246Hit(annotationCtx,annotation,pts,x,y);
     if(annotation.type === "textbox")return spcoaTextBoxHit(annotationCtx,annotation,pts[0],x,y)?0:Infinity;
     if (annotation.type === "high" || annotation.type === "low") return Math.hypot(x - pts[0].x, y - pts[0].y);
     let best = Infinity;
@@ -27840,7 +27951,7 @@ if (saveGifButton) {
     saveGifButton.addEventListener("click", saveTimelineGif);
 }
 
-let spcoaTextDrag=null;
+let spcoaTextDrag=null,spcoaV246Drag=null;
 window.__spcoaTextApplyChildEdit=(index,opts)=>{
     if(annotations[index]?.type!=="textbox")return;
     saveAnnotationUndo();Object.assign(annotations[index],opts);
@@ -27871,6 +27982,17 @@ if (drawingToolbar && annotationCanvas) {
             return;
         }
         const ll = eventLngLat(event);
+        if(spcoaV246IsTool(activeDrawingTool)){
+            const rect=annotationCanvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
+            for(let i=annotations.length-1;i>=0;i--){const a=annotations[i];if(a.type!==activeDrawingTool)continue;const pts=annotationScreenPoints(a);
+                const endpoint=a.type==='callout'&&pts.length>1&&Math.hypot(x-pts[pts.length-1].x,y-pts[pts.length-1].y)<14;
+                let box=false;if(a.type==='callout'&&pts[0]){annotationCtx.save();const b=spcoaTextLayout(annotationCtx,a,pts[0].x,pts[0].y);annotationCtx.restore();box=x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h;}
+                if(endpoint||box||(event.altKey&&spcoaV246Hit(annotationCtx,a,pts,x,y)<14)){
+                    spcoaV246OpenSelection(a,opts=>{if(!annotations.includes(a))return;saveAnnotationUndo();const {shape,corridorWidth,...style}=opts;Object.assign(a,style);renderAnnotations();window.__mpSendAnnotationState?.();});
+                    if(endpoint||box){saveAnnotationUndo();spcoaV246Drag={a,pointerId:event.pointerId,point:endpoint?a.points.length-1:0,dx:box&&!endpoint?x-pts[0].x:0,dy:box&&!endpoint?y-pts[0].y:0};annotationCanvas.setPointerCapture(event.pointerId);}return;
+                }
+            }
+        }
         if(activeDrawingTool === "textbox"){
             const rect=annotationCanvas.getBoundingClientRect();
             const x=event.clientX-rect.left,y=event.clientY-rect.top;
@@ -27906,10 +28028,12 @@ if (drawingToolbar && annotationCanvas) {
             color: drawColorInput ? drawColorInput.value : "#ff3030",
             width: drawWidthInput ? Math.max(1, Math.min(12, Number(drawWidthInput.value) || 4)) : 4
         };
+        if(spcoaV246IsTool(activeDrawingTool))Object.assign(currentAnnotation,spcoaV246Style(activeDrawingTool));
         renderAnnotations();
     });
 
     annotationCanvas.addEventListener("pointermove", event => {
+        if(spcoaV246Drag&&event.pointerId===spcoaV246Drag.pointerId){const d=spcoaV246Drag,r=annotationCanvas.getBoundingClientRect(),ll=map.unproject([event.clientX-r.left-d.dx,event.clientY-r.top-d.dy]);if(annotations.includes(d.a)){d.a.points[d.point]=spcoaClonePoint(ll);renderAnnotations();}return;}
         if(spcoaTextDrag && event.pointerId===spcoaTextDrag.pointerId){
             const a=annotations[spcoaTextDrag.index];if(a){a.points=[eventLngLat(event)];renderAnnotations();}
             return;
@@ -27920,19 +28044,21 @@ if (drawingToolbar && annotationCanvas) {
         const last = currentAnnotation.points[currentAnnotation.points.length - 1];
         const lp = map.project(last), np = map.project(ll);
         if (Math.hypot(np.x - lp.x, np.y - lp.y) >= 3) {
-            currentAnnotation.points.push(ll);
+            if(spcoaV246IsTool(currentAnnotation.type)&&(currentAnnotation.type!=='highlight'||currentAnnotation.shape==='ellipse'))currentAnnotation.points[1]=ll;else currentAnnotation.points.push(ll);
             renderAnnotations();
         }
     });
 
     const finishAnnotation = event => {
+        if(spcoaV246Drag&&event.pointerId===spcoaV246Drag.pointerId){try{annotationCanvas.releasePointerCapture(event.pointerId);}catch(_){}spcoaV246Drag=null;renderAnnotations();window.__mpSendAnnotationState?.();return;}
         if(spcoaTextDrag && event.pointerId===spcoaTextDrag.pointerId){
             try{annotationCanvas.releasePointerCapture(event.pointerId);}catch(_){}
             spcoaTextDrag=null;renderAnnotations();window.__mpSendAnnotationState?.();return;
         }
         if (!currentAnnotation || event.pointerId !== annotationPointerId) return;
         event.preventDefault();
-        if (currentAnnotation.points.length >= 2) {
+        if(spcoaV246IsTool(currentAnnotation.type)&&event.type==='pointerup'&&(currentAnnotation.type!=='highlight'||currentAnnotation.shape==='ellipse'))currentAnnotation.points[1]=eventLngLat(event);
+        if (currentAnnotation.points.length >= 2 && (!spcoaV246IsTool(currentAnnotation.type)||(event.type==='pointerup'&&spcoaV246Finalize(currentAnnotation,ll=>map.project(ll),(x,y)=>map.unproject([x,y]))))) {
             saveAnnotationUndo();
             annotations.push(currentAnnotation);
         }
