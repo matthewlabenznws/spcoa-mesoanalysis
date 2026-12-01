@@ -1,7 +1,10 @@
+/* V262: reuse the viewer’s existing NOAA/NWS logo asset in Graphics Studio, with optional custom logos. */
+/* V261: optional full-width Graphics Studio office header and footer, editable website and local logo uploads. */
 /* V259: animated Graphics Studio MP4 using the existing panel capture and graphic compositor. */
 /* V258: explicit ABI PNG fetch and decode diagnostics; preserve the previous frame on errors. */
 /* V255: repeat full satellite timeline within exported MP4; bounded composed-frame cache. */
 /* V254: retained satellite raster frames, bounded lookahead and much faster playback. */
+/* V260: time-matched satellite/radar playback over the shared two-hour archive window. */
 /* V253: four-hour satellite archive, faster playback and satellite MP4. */
 /* V252: seamless satellite frame handoff, zero opacity transition and overlapping preload. */
 /* V249: standalone callout boxes by default; click to place, optional arrow or leader. */
@@ -504,7 +507,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V259"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V262"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2152,12 +2155,13 @@ function spcoaV251FrameUrl(c,f){
 }
 function spcoaV251InstallControls(panel){
     const wrap=document.createElement('div');wrap.id='spcoa-v251-satellite';wrap.style.cssText='border-top:1px solid #41647d;padding-top:8px;display:grid;gap:6px';
-    wrap.innerHTML='<strong>Satellite Playback</strong><div id="spcoa-v251-note" style="font-size:11px;color:#b9d6eb;line-height:1.4"></div><div id="spcoa-v251-controls" style="display:grid;gap:6px"><div id="spcoa-v251-frame" style="font-size:11px;color:#b9d6eb"></div><input id="spcoa-v251-slider" type="range" min="0" max="0" value="0" step="1" style="width:100%;accent-color:#69baf5"><div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" data-sat="prev" class="draw-action">◀</button><button type="button" data-sat="play" class="draw-action">Play</button><button type="button" data-sat="next" class="draw-action">▶</button><button type="button" data-sat="live" class="draw-action">Live</button></div><label style="display:flex;align-items:center;gap:6px">Speed <select id="spcoa-v251-speed" style="background:#173348;color:white"><option value="200">Slow</option><option value="90" selected>Normal</option><option value="40">Fast</option></select></label><label style="display:flex;align-items:center;gap:6px">Video loops <select id="spcoa-v255-sat-loops" title="Number of complete passes through the satellite history in the saved MP4" style="background:#173348;color:white"><option value="1">1×</option><option value="2">2×</option><option value="3" selected>3×</option><option value="5">5×</option></select></label><button type="button" data-sat="mp4" class="draw-action">Save Satellite MP4</button></div>';
+    wrap.innerHTML='<strong>Satellite Playback</strong><div id="spcoa-v251-note" style="font-size:11px;color:#b9d6eb;line-height:1.4"></div><div id="spcoa-v251-controls" style="display:grid;gap:6px"><div id="spcoa-v251-frame" style="font-size:11px;color:#b9d6eb"></div><input id="spcoa-v251-slider" type="range" min="0" max="0" value="0" step="1" style="width:100%;accent-color:#69baf5"><div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" data-sat="prev" class="draw-action">◀</button><button type="button" data-sat="play" class="draw-action">Play</button><button type="button" data-sat="next" class="draw-action">▶</button><button type="button" data-sat="live" class="draw-action">Live</button></div><label style="display:flex;align-items:center;gap:6px">Speed <select id="spcoa-v251-speed" style="background:#173348;color:white"><option value="200">Slow</option><option value="90" selected>Normal</option><option value="40">Fast</option></select></label><label style="display:flex;align-items:center;gap:6px"><input id="spcoa-v260-sync-radar" type="checkbox"> Time-match radar to the 2-hour satellite loop</label><label style="display:flex;align-items:center;gap:6px">Video loops <select id="spcoa-v255-sat-loops" title="Number of complete passes through the satellite history in the saved MP4" style="background:#173348;color:white"><option value="1">1×</option><option value="2">2×</option><option value="3" selected>3×</option><option value="5">5×</option></select></label><button type="button" data-sat="mp4" class="draw-action">Save Satellite MP4</button></div>';
     panel.append(wrap);
     function action(a,v){const fn=__MP_CHILD?window.__spcoaV251Action:window.__spcoaV251HostAction;Promise.resolve(fn?.(a,v)).catch(e=>{wrap.querySelector('#spcoa-v251-note').textContent=e.message;});}
     wrap.querySelectorAll('[data-sat]').forEach(b=>b.addEventListener('click',()=>action(b.dataset.sat,b.dataset.sat==='mp4'?Number(wrap.querySelector('#spcoa-v255-sat-loops').value):undefined)));
     wrap.querySelector('#spcoa-v251-slider').addEventListener('change',e=>action('seek',Number(e.target.value)));
     wrap.querySelector('#spcoa-v251-speed').addEventListener('change',e=>action('speed',Number(e.target.value)));
+    wrap.querySelector('#spcoa-v260-sync-radar').addEventListener('change',e=>action('syncRadar',!!e.target.checked));
     const sync=()=>{
         const p=spcoaReadGoesPrefs(),c=SPCOA_GOES_LAYER_CONFIG[p.product];
         wrap.hidden=p.product==='off';wrap.style.display=wrap.hidden?'none':'grid';
@@ -2171,6 +2175,7 @@ function spcoaV251InstallControls(panel){
         wrap.querySelector('[data-sat=play]').textContent=state.playing?'Pause':'Play';
         wrap.querySelectorAll('[data-sat]').forEach(b=>b.disabled=!!state.exporting||(!!state.busy&&!(b.dataset.sat==='play'&&state.playing))||(b.dataset.sat==='live'&&!state.active));
         const speed=wrap.querySelector('#spcoa-v251-speed');if(speed!==document.activeElement&&state.speed)speed.value=state.speed;
+        const syncRadar=wrap.querySelector('#spcoa-v260-sync-radar');if(syncRadar!==document.activeElement)syncRadar.checked=!!state.syncRadar;syncRadar.disabled=!!state.exporting;
         wrap.querySelector('#spcoa-v255-sat-loops').disabled=!!state.exporting;
     };
     setInterval(sync,100);sync();
@@ -6688,7 +6693,13 @@ if (!__MP_CHILD) {
             const time=block(valid,22,500,1.2,2,'top-'+(settings.titlePosition.split('-')[1]||'center'),theme.muted);
             const takeawayInset=Math.round(26*s);
             const takeaway=block(settings.takeaway,32,700,1.24,3,settings.takeawayPosition,theme.ink,'takeaway',inner-2*takeawayInset);
-            const brand=settings.brandEnabled?block(settings.brandText,24,700,1.18,2,settings.brandPosition,theme.ink,'brand',inner-4*p):null;
+            const barStyle=['header','footer'].includes(settings.brandStyle);
+            const logos=(settings.brandImages||[]).filter(im=>im?.naturalWidth&&im?.naturalHeight).slice(0,2);
+            const hasBrand=settings.brandEnabled&&(String(settings.brandText||'').trim()||String(settings.brandSub||'').trim()||String(settings.brandUrl||'').trim()||logos.length);
+            const brand=hasBrand&&!barStyle?block(settings.brandText,24,700,1.18,2,settings.brandPosition,theme.ink,'brand',inner-4*p):null;
+            // Full-width branding consumes a fixed-height layout slot so title,
+            // map, takeaway and source attribution are never covered by a logo.
+            const brandBar=hasBrand&&barStyle?{kind:'brandbar',edge:settings.brandStyle==='header'?'top':'bottom',height:Math.round((settings.brandStyle==='header'?90:82)*s),style:settings.brandStyle}:null;
             if(brand){
                 brand.style=settings.brandStyle||'badge';
                 const secondary=block(settings.brandSub,16,500,1.2,2,settings.brandPosition,theme.muted,'text',inner-4*p);
@@ -6698,10 +6709,11 @@ if (!__MP_CHILD) {
                 if(secondary){ctx.font=secondary.font;maxText=Math.max(maxText,...secondary.lines.map(t=>ctx.measureText(t).width));}
                 brand.width=Math.min(inner,Math.ceil(maxText+Math.round(34*s)));
             }
-            const top=[title,sub,time,takeaway,brand].filter(b=>b?.edge==='top');
+            const top=[brandBar,title,sub,time,takeaway,brand].filter(b=>b?.edge==='top');
             const bottom=[title,sub,takeaway,brand].filter(b=>b?.edge==='bottom');
             const credit=block('SPCOA Mesoanalysis · 3-km HRRR-based guidance',17,500,1.15,1,'bottom-center',theme.muted);
             bottom.push(credit);
+            if(brandBar?.edge==='bottom')bottom.push(brandBar);
             const total=bs=>bs.reduce((sum,b)=>sum+b.height+gap,0);
             if(fit){H=Math.ceil(2*p+total(top)+total(bottom)+inner*map.height/map.width);output.height=H;}
             const available=H-2*p-total(top)-total(bottom);
@@ -6710,7 +6722,53 @@ if (!__MP_CHILD) {
             ctx.fillStyle=theme.bg;ctx.fillRect(0,0,W,H);
             function draw(b,y){
                 let left=p,right=W-p,ty=y;
-                if(b.kind==='takeaway'){
+                if(b.kind==='brandbar'){
+                    const header=b.style==='header', inset=Math.round(14*s), rule=Math.max(2,Math.round(3*s));
+                    const bg='#102b46',fg='#ffffff',muted='#c6deef',accent='#78b5e7';
+                    ctx.save();ctx.beginPath();ctx.rect(p,y,inner,b.height);ctx.clip();
+                    ctx.fillStyle=bg;ctx.fillRect(p,y,inner,b.height);
+                    ctx.fillStyle=accent;ctx.fillRect(p,header?y+b.height-rule:y,inner,rule);
+                    let x=p+inset;
+                    const logoSize=Math.round((header?62:53)*s);
+                    for(const im of logos){
+                        // The original NOAA/NWS asset contains two adjacent logos.
+                        // Give it a wide slot instead of shrinking both into one square.
+                        const isSite=settings.brandLogoMode==='site';
+                        const slot=isSite?Math.max(logoSize,Math.min(Math.round(logoSize*3),Math.round(logoSize*im.naturalWidth/im.naturalHeight))):logoSize;
+                        const r=Math.min(slot/im.naturalWidth,logoSize/im.naturalHeight);
+                        const iw=im.naturalWidth*r,ih=im.naturalHeight*r;
+                        ctx.drawImage(im,x+(slot-iw)/2,y+(b.height-ih)/2,iw,ih);x+=slot+Math.round(10*s);
+                    }
+                    // Footer times remain qualified, and detailed source-specific
+                    // observation times stay in their existing panel footer.
+                    const showTime=!header&&settings.brandShowTime!==false;
+                    const observations=source.panels.some(panel=>panel.observationItems?.length);
+                    const rightW=showTime?Math.round(inner*.31):0;
+                    const textRight=W-p-inset-rightW-(showTime?inset:0), room=Math.max(1,textRight-x);
+                    const lines=[{value:settings.brandText,size:header?29:25,weight:700,color:fg},{value:settings.brandSub,size:header?19:17,weight:500,color:muted},{value:settings.brandUrl,size:17,weight:600,color:'#a9d9ff'}].filter(line=>String(line.value||'').trim());
+                    const sizes=lines.map(line=>Math.round(line.size*s));
+                    let heights=sizes.map(n=>Math.ceil(n*1.16));
+                    const maxHeight=b.height-2*Math.round(7*s);
+                    if(heights.reduce((a,c)=>a+c,0)>maxHeight){const f=maxHeight/heights.reduce((a,c)=>a+c,0);heights=heights.map(n=>Math.floor(n*f));}
+                    let rowY=y+(b.height-heights.reduce((a,c)=>a+c,0))/2;
+                    ctx.textBaseline='middle';ctx.textAlign='left';
+                    lines.forEach((line,i)=>{
+                        let size=Math.min(sizes[i],Math.floor(heights[i]/1.10));
+                        const value=String(line.value).trim().replace(/\s+/g,' ');
+                        ctx.font=`${line.weight} ${size}px Arial,sans-serif`;
+                        while(size>Math.round(11*s)&&ctx.measureText(value).width>room)ctx.font=`${line.weight} ${--size}px Arial,sans-serif`;
+                        ctx.fillStyle=line.color;ctx.fillText(value,x,rowY+heights[i]/2,room);rowY+=heights[i];
+                    });
+                    if(showTime){
+                        const rx=W-p-inset, roomRight=rightW-inset;
+                        ctx.fillStyle=accent;ctx.fillRect(rx-rightW,y+inset,Math.max(1,Math.round(s)),b.height-2*inset);
+                        const label=observations?'OBSERVATION TIMES':'ANALYSIS VALID';
+                        const value=observations?'See times above':commonTime?spcoaV235Time(commonTime,timeMode):'See panel times';
+                        ctx.textAlign='right';ctx.fillStyle=muted;ctx.font=font(14,700);ctx.fillText(label,rx,y+b.height*.30,roomRight);
+                        ctx.fillStyle=fg;ctx.font=font(18,600);ctx.fillText(value,rx,y+b.height*.64,roomRight);
+                    }
+                    ctx.restore();return y+b.height+gap;
+                }else if(b.kind==='takeaway'){
                     // Stronger contrast and a distinct heading band; no hazard-level colors implied.
                     const stroke=Math.max(2,Math.round(2*s)), band=Math.round(38*s);
                     const radius=Math.round(8*s);
@@ -6883,9 +6941,15 @@ if (!__MP_CHILD) {
                 <div class="gs-placement"><label class="gs-check"><input type="checkbox" data-gs="brandEnabled"> Show office branding</label>
                 <label>Office / organization<input data-gs="brandText" maxlength="100" placeholder="e.g. NWS North Platte, NE"></label>
                 <label>Secondary branding line<input data-gs="brandSub" maxlength="100" placeholder="Optional tagline or office identifier"></label>
-                <label>Branding style<select data-gs="brandStyle"><option value="badge">Compact accent badge</option><option value="text">Minimal text</option></select></label>
+                <label>Branding style<select data-gs="brandStyle"><option value="header">Professional header</option><option value="footer">Clean footer</option><option value="badge">Compact accent badge</option><option value="text">Minimal text</option></select></label>
+                <label>Website / URL<input data-gs="brandUrl" maxlength="140" placeholder="e.g. weather.gov/lbf"></label>
+                <label class="gs-check"><input type="checkbox" data-gs="brandShowTime" checked> Show time reference in footer</label>
+                <label>Logos<select data-gs="brandLogoMode"><option value="site" selected>Existing NOAA / NWS logos</option><option value="custom">Custom uploaded logos</option><option value="none">No logos</option></select></label>
+                <label>Logo 1 (optional)<input type="file" data-gs="brandLogo1" accept="image/png,image/jpeg,image/webp"></label><button type="button" data-gs="brandClear1">Remove logo 1</button>
+                <label>Logo 2 (optional)<input type="file" data-gs="brandLogo2" accept="image/png,image/jpeg,image/webp"></label><button type="button" data-gs="brandClear2">Remove logo 2</button>
+                <p class="gs-note" data-gs="brandLogoStatus">The existing site logos are used automatically. Custom logos remain optional.</p>
                 <label>Brand position<select data-gs="brandPosition"><option value="top-left">Top left</option><option value="top-center">Top center</option><option value="top-right">Top right</option><option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option><option value="bottom-right" selected>Bottom right</option></select></label>
-                <p class="gs-note">Use an office name only when authorized. No official branding is applied by default.</p></div></details>
+                <p class="gs-note">Header and footer span the graphic width. Website text is editable or can be left blank. Branding preferences and logos are saved in this browser when local storage is available. Use office names and logos only when authorized; branding is off by default.</p></div></details>
                 <label>Output size<select data-gs="format"><option value="fit" selected>Fit to map · 1600 px wide</option><option value="wide">Landscape · 1600 × 900</option><option value="hd">Full HD · 1920 × 1080</option><option value="square">Square · 1200 × 1200</option><option value="portrait">Portrait · 1080 × 1350</option><option value="map">Clean map only</option></select></label>
                 <label>Valid times<select data-gs="timeMode"><option value="local">Browser local time</option><option value="utc">UTC</option></select></label>
                 <label>Theme<select data-gs="theme"><option value="navy">Dark blue</option><option value="light">Light</option><option value="neutral">Neutral gray</option></select></label>
@@ -6902,9 +6966,62 @@ if (!__MP_CHILD) {
             const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
             const canvas=get("canvas"), status=get("status");
             let source=null,busy=false,valid=false,actionBusy=false,sequence=0;
-            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition"];
+            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition","brandUrl","brandShowTime","brandLogoMode"];
             const customLabels=Object.create(null);
-            const settings=()=>({...Object.fromEntries(keys.map(key=>[key,['brandEnabled','radarKeyEnabled','technicalFooter'].includes(key)?get(key).checked:get(key).value])),legendCustomLabels:{...customLabels}});
+            const brandKeys=['brandEnabled','brandText','brandSub','brandStyle','brandPosition','brandUrl','brandShowTime','brandLogoMode'];
+            const brandBooleans=['brandEnabled','brandShowTime'];
+            const brandStorage='spcoa.graphicsStudio.branding.v261';
+            const brandImages=[null,null],brandData=[null,null],logoSerial=[0,0];
+            let logoLoading=0,siteLogo=null,siteLogoError="";
+            const readBrand=()=>Object.fromEntries(brandKeys.map(k=>[k,brandBooleans.includes(k)?get(k).checked:get(k).value]));
+            function saveBrand(){try{localStorage.setItem(brandStorage,JSON.stringify({...readBrand(),logos:brandData}));}catch(e){get('brandLogoStatus').textContent='Branding is available for this session; browser storage is unavailable or full.';}}
+            const decodeLogo=url=>new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('Could not decode logo image'));im.src=url;});
+            const settings=()=>({...Object.fromEntries(keys.map(key=>[key,['brandEnabled','brandShowTime','radarKeyEnabled','technicalFooter'].includes(key)?get(key).checked:get(key).value])),brandImages:get('brandLogoMode').value==='site'?(siteLogo?[siteLogo]:[]):get('brandLogoMode').value==='custom'?brandImages.slice():[],legendCustomLabels:{...customLabels}});
+            function siteLogoStatus(){
+                if(get('brandLogoMode').value==='site')get('brandLogoStatus').textContent=siteLogo?'Using the same NOAA / NWS logos as the viewer.':siteLogoError||'Loading the viewer logo asset…';
+                else if(get('brandLogoMode').value==='none')get('brandLogoStatus').textContent='No logos selected.';
+                else get('brandLogoStatus').textContent=brandImages.some(Boolean)?'Custom logos ready.':'Upload authorized custom logo images.';
+            }
+            async function loadSiteLogo(){
+                logoLoading++;controls();siteLogoStatus();
+                let url,timeout;
+                try{
+                    // Reuse the logo already referenced by index.html, not a new external image.
+                    const existing=Array.from(document.images).find(im=>{try{return new URL(im.currentSrc||im.src,document.baseURI).pathname.split('/').pop().toLowerCase()==='noaanwslogos.png';}catch(_){return false;}});
+                    const asset=new URL(existing?.currentSrc||existing?.src||'NOAANWSLogos.png',document.baseURI);
+                    if(asset.origin!==location.origin)throw new Error('Viewer logo is not same-origin.');
+                    const controller=new AbortController();timeout=setTimeout(()=>controller.abort(),12000);
+                    const response=await fetch(asset.href,{mode:'same-origin',signal:controller.signal});
+                    if(!response.ok)throw new Error('Logo HTTP '+response.status);
+                    const blob=await response.blob();url=URL.createObjectURL(blob);
+                    siteLogo=await decodeLogo(url);
+                    if(!siteLogo.naturalWidth||!siteLogo.naturalHeight)throw new Error('Empty logo image.');
+                }catch(error){siteLogo=null;siteLogoError='Existing logos unavailable; select Custom uploaded logos or No logos. '+(error.message||error);console.warn('[SPCOA V262] Viewer logo unavailable',error);}
+                finally{clearTimeout(timeout);if(url)URL.revokeObjectURL(url);logoLoading--;siteLogoStatus();controls();render();}
+            }
+            async function loadLogo(index,file){
+                const token=++logoSerial[index];logoLoading++;controls();
+                let url;
+                try{
+                    if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)throw new Error('Choose a PNG, JPEG or WebP image of 5 MB or less.');
+                    url=URL.createObjectURL(file);const im=await decodeLogo(url);
+                    const ratio=Math.min(1,384/Math.max(im.naturalWidth,im.naturalHeight));
+                    const tmp=document.createElement('canvas');tmp.width=Math.max(1,Math.round(im.naturalWidth*ratio));tmp.height=Math.max(1,Math.round(im.naturalHeight*ratio));tmp.getContext('2d').drawImage(im,0,0,tmp.width,tmp.height);
+                    const data=tmp.toDataURL('image/png'),decoded=await decodeLogo(data);
+                    if(token!==logoSerial[index])return;
+                    brandImages[index]=decoded;brandData[index]=data;get('brandLogoStatus').textContent='Logo '+(index+1)+' loaded.';saveBrand();render();
+                }catch(e){if(token===logoSerial[index])get('brandLogoStatus').textContent=e.message||String(e);}
+                finally{if(url)URL.revokeObjectURL(url);logoLoading--;controls();}
+            }
+            async function restoreBrand(){
+                try{
+                    const stored=JSON.parse(localStorage.getItem(brandStorage)||'null');if(!stored)return;
+                    for(const key of brandKeys){if(brandBooleans.includes(key)){if(typeof stored[key]==='boolean')get(key).checked=stored[key];}else if(typeof stored[key]==='string'){const el=get(key);if(el.tagName!=='SELECT'||Array.from(el.options).some(o=>o.value===stored[key]))el.value=stored[key].slice(0,el.maxLength>0?el.maxLength:200);}}
+                    logoLoading++;controls();
+                    try{await Promise.all([0,1].map(async i=>{const data=stored.logos?.[i],token=logoSerial[i];if(typeof data==='string'&&data.startsWith('data:image/png;base64,')&&data.length<2*1024*1024){try{const im=await decodeLogo(data);if(token===logoSerial[i]){brandData[i]=data;brandImages[i]=im;}}catch(_){}}}));siteLogoStatus();}
+                    finally{logoLoading--;controls();render();}
+                }catch(_){/* optional browser persistence; no effect on export */}
+            }
             const selectedLegend=()=>source?.panels.map(p=>p.legendSpec).find(spec=>spcoaV239LegendKey(spec)===get('legendCustomField').value);
             function updateLegendEditor(rebuild=false){
                 const select=get('legendCustomField'),input=get('legendCustomText'),hint=get('legendCustomHint');
@@ -6924,12 +7041,18 @@ if (!__MP_CHILD) {
             }
             const report=message=>{status.textContent=message;};
             const controls=()=>{
-                for(const key of ["download","copy","caption","video"])get(key).disabled=busy||actionBusy||!valid;
+                const missingSiteLogo=get('brandEnabled').checked&&['header','footer'].includes(get('brandStyle').value)&&get('format').value!=='map'&&get('brandLogoMode').value==='site'&&!siteLogo;
+                for(const key of ["download","copy","caption","video"])get(key).disabled=busy||actionBusy||!!logoLoading||!valid||(key!=='caption'&&missingSiteLogo);
                 for(const key of ["animation","videoSpeed","videoLoops"])get(key).disabled=busy||actionBusy;
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
-                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition"].includes(key)&&!get("brandEnabled").checked);
+                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition","brandUrl","brandShowTime","brandLogoMode"].includes(key)&&!get("brandEnabled").checked);
+                const bar=["header","footer"].includes(get("brandStyle").value), canBrand=!actionBusy&&get("format").value!=="map"&&get("brandEnabled").checked;
+                get("brandPosition").disabled=!canBrand||bar;get("brandUrl").disabled=!canBrand||!bar;get("brandShowTime").disabled=!canBrand||get("brandStyle").value!=="footer";
+                get("brandLogoMode").disabled=!canBrand||!bar;
+                const custom=get("brandLogoMode").value==='custom';
+                for(let i=1;i<=2;i++){const input=get("brandLogo"+i),clear=get("brandClear"+i);input.disabled=!canBrand||!bar||!!logoLoading||!custom;clear.disabled=!canBrand||!bar||!!logoLoading||!custom||!brandImages[i-1];input.closest('label').hidden=!custom;clear.hidden=!custom;}
                 for(const key of ["legendPosition","radarKeyEnabled","technicalFooter","theme","timeMode"])get(key).disabled=actionBusy;
                 get('radarLabelMode').disabled=get('radarPosition').disabled=actionBusy||!get('radarKeyEnabled').checked;
                 const disabled=actionBusy||get('legendPosition').value==='original';
@@ -6963,7 +7086,7 @@ if (!__MP_CHILD) {
             function fileName(){const slug=(get("format").value==="map"?"":get("title").value).trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,75);return `${slug||"spcoa-analysis"}-${canvas.width}x${canvas.height}.png`;}
             function copyCaption(){const s=settings();const caption=s.format==="map"?"SPCOA Mesoscale Analysis — see graphic for valid times and sources.":[s.title,s.subtitle,s.takeaway,"SPCOA Mesoscale Analysis — see graphic for valid times and sources."].map(v=>v.trim()).filter(Boolean).join("\n\n");return navigator.clipboard.writeText(caption);}
             async function action(kind){
-                if(!valid||busy||actionBusy)return;actionBusy=true;controls();
+                if(!valid||busy||actionBusy||logoLoading)return;actionBusy=true;controls();
                 try{
                     if(kind==="download"){const blob=await spcoaV232CanvasBlob(canvas);spcoaV232Download(blob,fileName());report("PNG download started.");}
                     else if(kind==="copy"){
@@ -6974,7 +7097,12 @@ if (!__MP_CHILD) {
                 }catch(error){report(`${error.message||error} ${kind==="copy"?"Use Download PNG if copying is blocked.":""}`);}
                 finally{actionBusy=false;controls();}
             }
-            for(const key of keys)get(key).addEventListener("input",()=>{if(!actionBusy){controls();render();}});
+            for(const key of keys)get(key).addEventListener("input",()=>{if(!actionBusy){if(brandKeys.includes(key))saveBrand();if(key==='brandLogoMode')siteLogoStatus();controls();render();}});
+            for(let i=0;i<2;i++){
+                get('brandLogo'+(i+1)).addEventListener('change',e=>{const file=e.target.files?.[0];e.target.value='';if(file&&!actionBusy)void loadLogo(i,file);});
+                get('brandClear'+(i+1)).addEventListener('click',()=>{if(actionBusy)return;logoSerial[i]++;brandImages[i]=brandData[i]=null;get('brandLogoStatus').textContent='Logo '+(i+1)+' removed.';saveBrand();controls();render();});
+            }
+            void (async()=>{await restoreBrand();await loadSiteLogo();})();
             get('legendCustomField').addEventListener('change',()=>updateLegendEditor());
             get('legendCustomText').addEventListener('input',()=>{
                 const spec=selectedLegend(),key=spcoaV239LegendKey(spec),defs=spcoaV239Descriptors(spec),value=get('legendCustomText').value.trim();
@@ -6986,7 +7114,7 @@ if (!__MP_CHILD) {
             });
             for(const key of ["download","copy","caption"])get(key).addEventListener("click",()=>void action(key));
             get('video').addEventListener('click',async()=>{
-                if(!valid||busy||actionBusy||hostGifExporting||savedLayoutApplying)return;
+                if(!valid||busy||actionBusy||logoLoading||hostGifExporting||savedLayoutApplying)return;
                 actionBusy=true;hostGifExporting=true;const oldPng=savePng.disabled,oldVideo=saveVideo?.disabled;
                 savePng.disabled=true;if(saveVideo)saveVideo.disabled=true;controls();
                 try{const message=await spcoaV259StudioVideo(settings(),get('animation').value,get('videoSpeed').value,get('videoLoops').value,report);report(message);}
@@ -12148,8 +12276,54 @@ function spcoaGoesRemoveLayer() {
     spcoaGoesTilesReady=false;
 }
 const spcoaV251={product:'',frames:[],index:0,active:false,playing:false,busy:false,exporting:false,speed:SPCOA_V253_SAT_DEFAULT_SPEED,timer:null,token:0,status:'',time:null,loading:null,displayedAt:0,cache:new Map(),pendingId:null,serial:0,archiveChecked:0,archivePending:null,archiveNext:null};
+const SPCOA_V260_SYNC_RADAR_TOLERANCE_MS=5*60*1000;
 function spcoaV251Pause(){spcoaV251.playing=false;clearTimeout(spcoaV251.timer);}
 function spcoaV251Clear(){const a=spcoaV251;spcoaV251Pause();a.token++;a.active=false;a.frames=[];a.index=0;a.time=null;a.product='';a.status='';a.busy=false;a.loading=null;a.displayedAt=0;a.pendingId=null;a.archiveChecked=0;a.archivePending=null;a.archiveNext=null;const ids=new Set(['spcoa-goes-observations','spcoa-goes-observations-buffer',SPCOA_GOES_SOURCE_ID,...Array.from(a.cache.values(),entry=>entry.id)]);for(const entry of a.cache.values()){entry.controller?.abort();if(entry.objectUrl){URL.revokeObjectURL(entry.objectUrl);entry.objectUrl=null;}}a.cache.clear();for(const id of ids){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}SPCOA_GOES_SOURCE_ID='spcoa-goes-observations';spcoaGoesActiveKey=null;spcoaGoesActiveMode=null;spcoaGoesValidProduct='';spcoaGoesValidTime=null;spcoaGoesValidChecked=false;spcoaGoesMetadataPending=null;spcoaGoesActiveLabel='';spcoaGoesTilesReady=false;++spcoaGoesGeneration;}
+const spcoaV260={syncRadar:false,lastRadarIndex:-1};
+function spcoaV260NearestRadarIndex(target){
+    const frames=spcoaRadarPlayback.frames||[];
+    if(!frames.length||!target)return -1;
+    const targetMs=target instanceof Date?target.getTime():Date.parse(target);
+    if(!Number.isFinite(targetMs))return -1;
+    let best=-1,bestDiff=Infinity;
+    for(let i=0;i<frames.length;i++){
+        const time=frames[i]?.time instanceof Date?frames[i].time.getTime():Date.parse(frames[i]?.time||'');
+        if(!Number.isFinite(time))continue;
+        const diff=Math.abs(time-targetMs);
+        if(diff<bestDiff){best=i;bestDiff=diff;}
+    }
+    return bestDiff<=SPCOA_V260_SYNC_RADAR_TOLERANCE_MS?best:-1;
+}
+async function spcoaV260EnsureRadarHistory(){
+    if(!spcoaV260.syncRadar)return false;
+    const prefs=spcoaReadRadarPrefs();
+    if(!prefs.enabled)return false;
+    const a=spcoaRadarPlayback;
+    if(a.playing)spcoaRadarPlaybackPause('Paused for satellite/radar sync');
+    const oldest=a.frames[0]?.time instanceof Date?a.frames[0].time.getTime():Date.parse(a.frames[0]?.time||'');
+    const newest=a.frames.at(-1)?.time instanceof Date?a.frames.at(-1).time.getTime():Date.parse(a.frames.at(-1)?.time||'');
+    const spanMinutes=(Number.isFinite(oldest)&&Number.isFinite(newest))?(newest-oldest)/60000:0;
+    const needsReload=!a.active||a.mode!==prefs.mode||a.duration!==120||a.frames.length<2||spanMinutes<100;
+    a.duration=120;
+    if(needsReload)return await spcoaRadarPlaybackPrepare();
+    return true;
+}
+async function spcoaV260SyncRadarToSatellite(target){
+    if(!spcoaV260.syncRadar)return false;
+    const prefs=spcoaReadRadarPrefs();
+    if(!prefs.enabled)return false;
+    if(!await spcoaV260EnsureRadarHistory())return false;
+    const idx=spcoaV260NearestRadarIndex(target);
+    if(idx<0)return false;
+    if(spcoaRadarPlayback.active&&spcoaRadarPlayback.index===idx&&spcoaRadarActiveKey)return true;
+    await spcoaRadarPlaybackShow(idx);
+    spcoaRadarPlayback.playing=false;
+    spcoaRadarPlaybackCancelTimer();
+    spcoaV260.lastRadarIndex=idx;
+    spcoaRadarPlayback.status='Time-matched to satellite · '+spcoaRadarPlaybackFrameLabel(spcoaRadarPlayback.frames[idx]);
+    spcoaRadarPlaybackSyncUi();
+    return true;
+}
 // A source-loaded event can precede the first actual WebGL draw. Require a
 // render with the replacement source loaded, and never fade raster opacity.
 function spcoaV252Paint(id,token,timeout=20000){return new Promise((resolve,reject)=>{
@@ -12274,6 +12448,15 @@ async function spcoaV251Show(i,automatic=false){
         }
         promoted=true;SPCOA_GOES_SOURCE_ID=id;spcoaGoesActiveKey=key;spcoaGoesValidProduct=a.product;spcoaGoesValidTime=new Date(f.time);spcoaGoesValidChecked=true;spcoaGoesTilesReady=true;spcoaGoesMetadataPending=null;spcoaGoesActiveMode='playback';
         a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status=(c.provider==='iem'?'ABI archive · ':'Archive · ')+(a.playing?'Playing':'Paused')+' · '+Array.from(a.cache.values()).filter(e=>e.ready).length+'/'+a.frames.length+' frames cached'+(c.provider==='iem'?' · provider-reported time':'');
+        if(spcoaV260.syncRadar&&!a.exporting){
+            try{
+                const matched=await spcoaV260SyncRadarToSatellite(new Date(f.time));
+                if(!matched&&spcoaReadRadarPrefs().enabled)a.status+=' · no radar frame within ±5 min';
+            }catch(syncError){
+                a.status+=' · radar sync failed';
+                console.warn('[SPCOA V260] radar/satellite sync failed',syncError);
+            }
+        }
         spcoaGoesActiveLabel=(c.displayLabel||c.label)+' · '+spcoaGoesValidText();spcoaGoesStatus(spcoaGoesActiveLabel);return true;
     }catch(e){if(token===a.token){a.status=e.message+' · previous frame retained';if(c.provider==='iem'){a.archiveChecked=0;a.archiveNext=null;a.status+=' · press Play to refresh archive';}spcoaV251Pause();}return false;}
     finally{if(token===a.token){
@@ -12373,8 +12556,8 @@ async function spcoaV251Mp4(requestedLoops=3){
         await output.finalize();complete=true;const url=URL.createObjectURL(new Blob([output.target.buffer],{type:'video/mp4'}));const link=document.createElement('a');link.href=url;link.download='spcoa_satellite_'+product+'_'+loopCount+'x.mp4';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);a.status=`Satellite MP4 saved · ${total} frames × ${loopCount} loops`;
     }catch(e){a.status='MP4 export failed: '+e.message;console.warn(e);}finally{cache.length=0;if(output&&!complete)try{await output.cancel();}catch(_){}a.exporting=false;if(a.active&&a.token===token){const message=a.status;await spcoaV251Show(original);a.status=message;if(wasPlaying){a.playing=true;spcoaV251Tick();}}}
 }
-window.__spcoaV251State=()=>{const a=spcoaV251;return {active:a.active,playing:a.playing,busy:a.busy,exporting:a.exporting,count:a.frames.length,index:a.index,time:a.time,speed:a.speed,status:a.status};};
-window.__spcoaV251Action=async(action,value)=>{const a=spcoaV251;if(a.exporting)return;if(action==='speed'){a.speed=SPCOA_V253_SAT_SPEEDS.includes(value)?value:SPCOA_V253_SAT_DEFAULT_SPEED;return;}if(action==='live'){spcoaV251Clear();await spcoaGoesRefresh(true);return;}if(action==='mp4')return spcoaV251Mp4(value);if(action==='play'&&a.playing){spcoaV251Pause();a.status='Archive · Paused';return;}if(a.busy)return;
+window.__spcoaV251State=()=>{const a=spcoaV251;return {active:a.active,playing:a.playing,busy:a.busy,exporting:a.exporting,count:a.frames.length,index:a.index,time:a.time,speed:a.speed,status:a.status,syncRadar:spcoaV260.syncRadar};};
+window.__spcoaV251Action=async(action,value)=>{const a=spcoaV251;if(a.exporting)return;if(action==='speed'){a.speed=SPCOA_V253_SAT_SPEEDS.includes(value)?value:SPCOA_V253_SAT_DEFAULT_SPEED;return;}if(action==='syncRadar'){spcoaV260.syncRadar=!!value;if(spcoaV260.syncRadar&&a.active&&a.time)try{await spcoaV260SyncRadarToSatellite(new Date(a.time));}catch(e){console.warn('[SPCOA V260] radar sync toggle failed',e);}return;}if(action==='live'){spcoaV251Clear();await spcoaGoesRefresh(true);return;}if(action==='mp4')return spcoaV251Mp4(value);if(action==='play'&&a.playing){spcoaV251Pause();a.status='Archive · Paused';return;}if(a.busy)return;
     const wasActive=a.active;spcoaV251Pause();if(!await spcoaV251Prepare())return;
     if(action==='play'){a.playing=true;if(await spcoaV251Show(wasActive?a.index:0))spcoaV251Tick();else spcoaV251Pause();}
     else await spcoaV251Show(action==='seek'?Math.max(0,Math.min(a.frames.length-1,Math.round(value))):Math.max(0,Math.min(a.frames.length-1,a.index+(action==='prev'?-1:1))));
