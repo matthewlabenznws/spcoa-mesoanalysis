@@ -1,3 +1,4 @@
+/* V242: Graphics Studio radar legends start at 0 dBZ; underlying imagery and radar palettes unchanged. */
 /* V239: Studio-only parameter-specific descriptive legends and editable labels; preserve original palette geometry and values. */
 /* V234: Graphics Studio clean banner-free composition, selectable element placement and optional text branding. */
 /* V233: responsive top drawing toolbar; no horizontal scrolling, wrap only when necessary. */
@@ -347,7 +348,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V239"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V242"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -5987,7 +5988,7 @@ if (!__MP_CHILD) {
                 });
                 if(studio){
                     return {panels:await Promise.all(captures.map(async c=>{
-                        if(!c || typeof c.png!=="string" || !Number.isFinite(c.mapH) || !Array.isArray(c.footerItems))throw new Error("Panel needs V239. Hard refresh the viewer and try again.");
+                        if(!c || typeof c.png!=="string" || !Number.isFinite(c.mapH) || !Array.isArray(c.footerItems))throw new Error("Panel needs V242. Hard refresh the viewer and try again.");
                         return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};
                     }))};
                 }
@@ -6086,6 +6087,10 @@ if (!__MP_CHILD) {
             const values=ticks.map(d=>{const t=String(d.text).trim().replace(/−/g,'-');return /^[-+]?\d+(?:\.\d+)?\+?$/.test(t)?Number(t.replace(/\+$/,'')):NaN;});
             if(values.length<2||!values.every((v,i)=>Number.isFinite(v)&&(i===0||v>values[i-1]))||/direction|categor|precipitation type|weather type/i.test(spec?.title||''))return [];
             const type=spec.fieldType||(/snow squall/i.test(spec.title)?'snow_squall':/dewpoint/i.test(spec.title)?'dewpoint':/downdraft|dcape/i.test(spec.title)?'dcape':'');
+            if(type==='radar_reflectivity'){
+                const words=new Map([[10,'Very light'],[30,'Moderate'],[50,'Heavy'],[70,'Very high']]);
+                return ticks.flatMap((tick,i)=>words.has(values[i])?[{...tick,description:words.get(values[i])}]:[]);
+            }
             let words=['Lower values','Higher values'], targets=null;
             switch(type){
                 case 'cape':case 'cape_0_3km':case 'ecape': words=['Weak','Moderate','Strong','Very strong'];targets=type==='cape_0_3km'?[10,100,300,600]:[100,1000,3000,6000];break;
@@ -6124,7 +6129,8 @@ if (!__MP_CHILD) {
             if(!spec||!Array.isArray(spec.colors)||!spec.colors.length)return null;
             const labels=spcoaV239Ticks(spec),descriptions=mode==='numeric'?[]:spcoaV239LabelSet(spec,custom);
             const numeric=mode!=='public'||!descriptions.length;
-            const c=document.createElement('canvas');c.width=Math.max(260,Math.round(width));c.height=descriptions.length?(numeric?150:119):(below?112:120);
+            const radar=spec.fieldType==='radar_reflectivity';
+            const c=document.createElement('canvas');c.width=Math.max(260,Math.round(width));c.height=(descriptions.length?(numeric?150:119):(below?112:120))+(radar&&descriptions.length?22:0);
             const ctx=c.getContext('2d'),pad=below?18:20,barX=pad,barW=c.width-2*pad,barY=42,barH=28;
             if(!below){ctx.fillStyle=theme.bg;ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle=theme.muted;ctx.lineWidth=1;ctx.strokeRect(.5,.5,c.width-1,c.height-1);}
             ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=theme.ink;ctx.font='600 26px Arial,sans-serif';
@@ -6148,7 +6154,7 @@ if (!__MP_CHILD) {
                 descriptions.forEach((d,i)=>{
                     const x=xs[i],left=i===0?barX:(xs[i-1]+x)/2+5,right=i===xs.length-1?barX+barW:(x+xs[i+1])/2-5;
                     const room=Math.max(1,right-left);const w=Math.min(room,ctx.measureText(d.description).width);
-                    ctx.textAlign='left';ctx.fillText(d.description,Math.max(left,Math.min(right-w,x-w/2)),barY+barH+10,room);
+                    ctx.textAlign='left';ctx.fillText(d.description,Math.max(left,Math.min(right-w,x-w/2)),barY+barH+(radar&&numeric?40:10),room);
                 });
             }
             if(numeric){
@@ -6156,20 +6162,40 @@ if (!__MP_CHILD) {
                 const candidates=labels.map(d=>{const x=xAt(d),w=ctx.measureText(d.text).width;return {...d,x,w,left:Math.max(pad,Math.min(c.width-pad-w,x-w/2))};});
                 const kept=[],last=candidates[candidates.length-1];
                 candidates.forEach((d,i)=>{const prev=kept[kept.length-1];if(i===0||i===candidates.length-1||((!prev||d.left>=prev.left+prev.w+12)&&(!last||d.left+d.w+12<=last.left)))kept.push(d);});
-                for(const d of kept){ctx.strokeStyle=theme.muted;ctx.beginPath();ctx.moveTo(d.x,barY+barH);ctx.lineTo(d.x,barY+barH+5);ctx.stroke();ctx.textAlign='left';ctx.fillText(d.text,d.left,barY+barH+(descriptions.length?40:10));}
+                for(const d of kept){ctx.strokeStyle=theme.muted;ctx.beginPath();ctx.moveTo(d.x,barY+barH);ctx.lineTo(d.x,barY+barH+5);ctx.stroke();ctx.textAlign='left';ctx.fillText(d.text,d.left,barY+barH+(descriptions.length&&!radar?40:10));}
+            }
+            if(radar&&descriptions.length){
+                const note='Approximate intensity; varies by precipitation type.';
+                ctx.font='400 16px Arial,sans-serif';ctx.fillStyle=theme.muted;ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(note,c.width/2,c.height-3,barW);
             }
             return c;
         }
-        function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}) {
+        // V241: use the separately captured observation items, not heuristics about
+        // parameter names. Retain qualifiers for approximate or unavailable scan times.
+        function spcoaV241FooterItems(footerItems, observationItems, technical){
+            const all=(footerItems||[]).filter(i=>i.text&&!/^SPCOA Analysis Valid:/i.test(i.text));
+            if(technical)return all;
+            // Compatibility with earlier cached/stub captures if needed.
+            const observations=Array.isArray(observationItems)?observationItems:all.filter(i=>/\b(?:reflectivity|radar valid|MRMS|satellite valid|NEXRAD)\b/i.test(i.text));
+            return observations.map(i=>({...i,text:String(i.text)
+                .replace(/^0\.5° Base Reflectivity(?: \(([^)]+)\))? Valid:\s*/i,(_,site)=>'Radar valid'+(site?' ('+site+')':'')+': ')
+                .replace(/^CONUS Base Reflectivity Valid:\s*/i,'Radar valid: ')
+                .replace(/^MRMS 4-type reflectivity(?: \(archive\))? · MRMS valid\s*/i,'MRMS valid: ')
+            }));
+        }
+        function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}, showRadarKey=true, radarMode='both', technical=false) {
             const count=source.panels.length, panelW=1920, gap=8;
             const cols=count===1?1:2, rows=count===4?2:1;
-            const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,footerItems,analysisIso})=>{
+            const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,radarLegendSpec,footerItems,observationItems,analysisIso})=>{
                 const below=position==='below' && !!(legend||legendSpec);
                 const redesigned=position!=='original'?spcoaV236Legend(legendSpec,below?image.width*.72:Math.min(640,image.width*.55),theme,below,labelMode,customLabels):null;
-                const rowH=below?(redesigned?redesigned.height+16:Math.ceil(legend.height*1.55)+12):0;
+                const scalarRowH=below?(redesigned?redesigned.height+16:Math.ceil(legend.height*1.55)+12):0;
+                // Radar has its own label mode; numeric bins and source palette never change.
+                const radarKey=showRadarKey?spcoaV236Legend(radarLegendSpec,image.width*.72,theme,true,radarMode):null;
+                const rowH=scalarRowH+(radarKey?radarKey.height+12:0);
                 // Keep parameter names, swatches and observation times, but omit the
                 // diagnostic version label and any duplicate analysis timestamp.
-                const items=footerItems.filter(i=>i.text && !/^SPCOA Analysis Valid:/i.test(i.text)).map(i=>({...i,text:spcoaV238ObservationText(i.text,timeMode)}));
+                const items=spcoaV241FooterItems(footerItems,observationItems,technical).map(i=>({...i,text:spcoaV238ObservationText(i.text,timeMode)}));
                 if(includePanelTimes)items.push({text:'Analysis valid: '+spcoaV235Time(analysisIso,timeMode),color:null});
                 const measure=document.createElement('canvas').getContext('2d');
                 measure.font='500 28px Arial, sans-serif';
@@ -6210,6 +6236,7 @@ if (!__MP_CHILD) {
                     }
                     ctx.drawImage(key,x,y,w,h);
                 }
+                if(radarKey)ctx.drawImage(radarKey,Math.round((c.width-radarKey.width)/2),mapH+scalarRowH+6);
                 return c;
             });
             const heights=parts.map(c=>Math.round(panelW*c.height/c.width));
@@ -6230,8 +6257,10 @@ if (!__MP_CHILD) {
             const commonTime=spcoaV235CommonTime(source), timeMode=settings.timeMode||'local';
             const perPanelTimes=settings.format==='map'||!commonTime;
             const labelMode=settings.legendLabelMode||'both',customLabels=settings.legendCustomLabels||{};
-            const cacheKey=JSON.stringify([legendPosition,settings.theme,timeMode,perPanelTimes,labelMode,customLabels]);
-            if(source.cachedPosition!==cacheKey || !source.cachedMap){source.cachedMap=spcoaV234ComposeMap(source,legendPosition,theme,timeMode,perPanelTimes,labelMode,customLabels);source.cachedPosition=cacheKey;}
+            const showRadarKey=settings.radarKeyEnabled!==false;
+            const radarMode=settings.radarLabelMode||'both',technical=settings.technicalFooter===true;
+            const cacheKey=JSON.stringify([legendPosition,settings.theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical]);
+            if(source.cachedPosition!==cacheKey || !source.cachedMap){source.cachedMap=spcoaV234ComposeMap(source,legendPosition,theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical);source.cachedPosition=cacheKey;}
             const map=source.cachedMap;
             if(settings.format==='map'){
                 output.width=map.width;output.height=map.height;output.getContext('2d').drawImage(map,0,0);return;
@@ -6364,6 +6393,11 @@ if (!__MP_CHILD) {
                 <label>Takeaway position<select data-gs="takeawayPosition"><option value="bottom-left">Below map</option><option value="top-left">Above map</option></select></label>
                 <label>Color legend position<select data-gs="legendPosition"><option value="below">Below map</option><option value="original">Original map position</option><option value="top-left">Map top left</option><option value="top-right">Map top right</option><option value="bottom-left">Map bottom left</option><option value="bottom-right">Map bottom right</option></select></label>
                 <label>Legend label style<select data-gs="legendLabelMode"><option value="both" selected>Descriptive + numerical</option><option value="numeric">Numerical only</option><option value="public">Descriptive only</option></select></label>
+                <label class="gs-check"><input type="checkbox" data-gs="radarKeyEnabled" checked> Show radar reflectivity legend</label>
+                <label>Radar legend labels<select data-gs="radarLabelMode"><option value="both" selected>Numerical + descriptive</option><option value="numeric">Numerical only (dBZ)</option><option value="public">Descriptive only</option></select></label>
+                <p class="gs-note">Radar intensity descriptions are approximate and depend on precipitation type. High reflectivity alone does not confirm hail.</p>
+                <label class="gs-check"><input type="checkbox" data-gs="technicalFooter"> Show technical information</label>
+                <p class="gs-note">Keep off for a compact footer with observation times. Enable to identify all plotted contours, wind barbs and other technical layers. Data attribution is always retained.</p>
                 <label>Customize labels for<select data-gs="legendCustomField"><option value="">No numeric legend captured</option></select></label>
                 <label>Custom wording<input data-gs="legendCustomText" maxlength="180" placeholder="Separate labels with |"></label>
                 <p class="gs-note" data-gs="legendCustomHint">Defaults use qualitative descriptions, not official hazard thresholds.</p>
@@ -6386,9 +6420,9 @@ if (!__MP_CHILD) {
             const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
             const canvas=get("canvas"), status=get("status");
             let source=null,busy=false,valid=false,actionBusy=false,sequence=0;
-            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","brandEnabled","brandText","brandSub","brandStyle","brandPosition"];
+            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition"];
             const customLabels=Object.create(null);
-            const settings=()=>({...Object.fromEntries(keys.map(key=>[key,key==='brandEnabled'?get(key).checked:get(key).value])),legendCustomLabels:{...customLabels}});
+            const settings=()=>({...Object.fromEntries(keys.map(key=>[key,['brandEnabled','radarKeyEnabled','technicalFooter'].includes(key)?get(key).checked:get(key).value])),legendCustomLabels:{...customLabels}});
             const selectedLegend=()=>source?.panels.map(p=>p.legendSpec).find(spec=>spcoaV239LegendKey(spec)===get('legendCustomField').value);
             function updateLegendEditor(rebuild=false){
                 const select=get('legendCustomField'),input=get('legendCustomText'),hint=get('legendCustomHint');
@@ -6412,8 +6446,9 @@ if (!__MP_CHILD) {
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
-                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition"].includes(key)&&!get("brandEnabled").checked);
-                for(const key of ["legendPosition","theme","timeMode"])get(key).disabled=actionBusy;
+                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition"].includes(key)&&!get("brandEnabled").checked);
+                for(const key of ["legendPosition","radarKeyEnabled","technicalFooter","theme","timeMode"])get(key).disabled=actionBusy;
+                get('radarLabelMode').disabled=actionBusy||!get('radarKeyEnabled').checked;
                 const disabled=actionBusy||get('legendPosition').value==='original';
                 get('legendLabelMode').disabled=disabled;
                 get('legendCustomField').disabled=disabled||get('legendLabelMode').value==='numeric'||!selectedLegend();
@@ -28224,6 +28259,27 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
         return true;
     }
 
+    // V240: capture reflectivity key metadata from the actual displayed source,
+    // not the requested mode (which can fall back to original IEM colors).
+    function spcoaV240RadarLegendSpec(prefs,key){
+        if(!prefs?.enabled || !key || !['mosaic','auto','single'].includes(prefs.mode))return null;
+        const local=key.startsWith('n0b|') || key.startsWith('playback|auto|');
+        const mosaic=key.startsWith('iem-n0q|') || key.startsWith('playback|mosaic|');
+        if(!local&&!mosaic)return null;
+        const custom=local||key.split('|').includes('custom');
+        // V242: trim negative dBZ from the Studio key only; keep the actual radar rendering unchanged.
+        const lo=0, hi=custom?80:95;
+        const colors=[],bounds=[];
+        for(let d=lo;d<hi;d+=.5){
+            bounds.push(d);
+            const rgb=custom?spcoaRadarOriginalColorRamp(d):spcoaRadarInterpolatePalette(SPCOA_RADAR_IEM_STOPS,d);
+            colors.push(`rgb(${rgb[0]},${rgb[1]},${rgb[2]})`);
+        }
+        bounds.push(hi);
+        const ticks=custom?[0,10,20,30,40,50,60,70,80]:[0,10,20,30,40,50,60,70,80,95];
+        const title=local?'0.5° Base Reflectivity (dBZ)':custom?'National Mosaic Reflectivity (dBZ · estimated)':'National Mosaic Reflectivity (dBZ · approximate IEM scale)';
+        return {title,fieldType:"radar_reflectivity",colors,bounds,labels:ticks.map(d=>({pct:(d-lo)/(hi-lo),text:String(d)+(d===hi?'+':'')}))};
+    }
     window.__mpCapturePanel = async function(outW = 1800, options = {}) {
         await spcoaEnsureExportFillReady();
         renderAnnotations();
@@ -28374,7 +28430,8 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             const analysisIso=date&&Number.isFinite(date.getTime())?date.toISOString():null;
             const footerItems=footerLayout.rows.flatMap(r=>r.entries.map(({text,color})=>({text,color})));
             return {png:out.toDataURL("image/png"),mapH,legendPng:studioLegend?.toDataURL("image/png")||null,legendSpec,legendX,legendY,
-                analysisIso,footerItems,radarLegend:spcoaReadRadarPrefs().enabled&&spcoaReadRadarPrefs().mode==="mrms_polar"};
+                analysisIso,footerItems,observationItems:spcoaConciseObservationFooterItems(),radarLegend:spcoaReadRadarPrefs().enabled&&spcoaReadRadarPrefs().mode==="mrms_polar",
+                radarLegendSpec:map.getLayer(SPCOA_RADAR_LAYER_ID)?spcoaV240RadarLegendSpec(spcoaReadRadarPrefs(),spcoaRadarActiveKey):null};
         }
         return out.toDataURL("image/png");
     };
