@@ -1,3 +1,4 @@
+/* V259: animated Graphics Studio MP4 using the existing panel capture and graphic compositor. */
 /* V258: explicit ABI PNG fetch and decode diagnostics; preserve the previous frame on errors. */
 /* V255: repeat full satellite timeline within exported MP4; bounded composed-frame cache. */
 /* V254: retained satellite raster frames, bounded lookahead and much faster playback. */
@@ -503,7 +504,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V258"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V259"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -6745,6 +6746,78 @@ if (!__MP_CHILD) {
             y+=available;for(const b of bottom)y=draw(b,y);
         }
 
+        // V259: create every video frame with the SAME Studio composer as PNG.
+        async function spcoaV259StudioVideo(settings,kind,speed,loops,report){
+            const count=visiblePanelCount(),active=Math.min(activePanel,count-1),locks=[];
+            let output=null,finalized=false;
+            const decode=src=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Studio capture decode failed'));img.src=src;});
+            const capture=async w=>{const c=await w.__mpCapturePanel(1800,{studio:true});if(!c||typeof c.png!=='string'||!Array.isArray(c.footerItems))throw new Error('Panel capture unavailable; refresh all panels.');return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};};
+            try{
+                await Promise.all(Array.from({length:count},(_,i)=>configuredPanel(i)));
+                const windows=Array.from({length:count},(_,i)=>panels[i].frame.contentWindow);
+                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V259. Hard refresh.');
+                for(let i=0;i<count;i++){
+                    const w=windows[i],lock={w,analysis:w.__mpGifBegin()};locks.push(lock);
+                    if(drawingScope?.value==='all'&&w.__mpGetAnnotations&&w.__mpSetAnnotations){lock.drawings=w.__mpGetAnnotations();w.__mpSetAnnotations(sharedAnnotations);}
+                    lock.obs=await w.__mpStudioAnimationBegin(i===active&&kind!=='model'?kind:'hold');
+                }
+                const runs=kind==='model'?windows[active].__mpGifState().runs.filter(r=>windows.every(w=>w.__mpGifState().runs.some(q=>q.run===r.run))):null;
+                const total=kind==='model'?runs.length:locks[active].obs.count;
+                if(total<2)throw new Error('At least two frames are needed to make an animation.');
+                report('Loading MP4 encoder…');const media=await spcoaVideoLibrary();
+                const canvas=document.createElement('canvas'),composed=document.createElement('canvas');
+                const fps=20,hold={slow:14,normal:6,fast:2}[speed]||6;
+                const repeats=[1,2,3,5].includes(+loops)?+loops:3;
+                let video,ctx,staticPanels=null,encoded=0;
+                // Bounded compressed cache, never retain all decoded canvases.
+                const cache=[],limit=96*1024*1024;let cacheBytes=0,cacheOK=repeats>1;
+                for(let cycle=0;cycle<repeats;cycle++)for(let i=0;i<total;i++){
+                    report(`Rendering ${kind} graphic ${i+1}/${total} · loop ${cycle+1}/${repeats}…`);
+                    let frame=composed;
+                    if(cycle>0&&cacheOK&&cache.length===total)frame=await decode(cache[i]);
+                    else{
+                        let items;
+                        if(kind==='model'){
+                            await Promise.all(windows.map(w=>w.__mpGifSetRun(runs[i])));
+                            items=await Promise.all(windows.map(capture));
+                        }else{
+                            await windows[active].__mpStudioAnimationSeek(locks[active].obs,i);
+                            if(!staticPanels)staticPanels=await Promise.all(windows.map((w,j)=>j===active?null:capture(w)));
+                            items=staticPanels.slice();items[active]=await capture(windows[active]);
+                        }
+                        const source={panels:items};spcoaV232ComposeGraphic(source,composed,settings);
+                        if(cycle===0&&cacheOK){const png=composed.toDataURL('image/png'),n=png.length*2;if(cacheBytes+n<=limit){cache.push(png);cacheBytes+=n;}else{cacheOK=false;cache.length=0;}}
+                        if(source.cachedMap){source.cachedMap.width=1;source.cachedMap.height=1;}
+                    }
+                    const w=frame.naturalWidth||frame.width,h=frame.naturalHeight||frame.height;
+                    if(!output){
+                        canvas.width=w+w%2;canvas.height=h+h%2;ctx=canvas.getContext('2d',{alpha:false});
+                        const quality=new media.Quality({bitrate:Math.max(8000000,Math.min(32000000,Math.round(12000000*canvas.width/1600)))});
+                        const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:fps,bitrateMode:'variable',quality});
+                        if(!codec)throw new Error('H.264 MP4 not supported at this size. Try Landscape in current Chrome or Edge.');
+                        output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});
+                        video=new media.CanvasSource(canvas,{codec,quality,bitrateMode:'variable',keyFrameInterval:1});output.addVideoTrack(video);await output.start();
+                    }
+                    if(w>canvas.width||h>canvas.height||canvas.width-w>1||canvas.height-h>1)throw new Error('Graphic dimensions changed between frames. Choose a fixed output size.');
+                    ctx.fillStyle=(spcoaV232Themes[settings.theme]||spcoaV232Themes.navy).bg;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(frame,0,0);
+                    report(`Encoding ${i+1}/${total} · loop ${cycle+1}/${repeats}…`);
+                    for(let j=0;j<hold;j++){await video.add(encoded/fps,1/fps,{keyFrame:j===0});encoded++;}
+                }
+                report('Finalizing animated graphic…');await output.finalize();finalized=true;
+                if(!output.target.buffer?.byteLength)throw new Error('Encoder returned an empty video.');
+                const slug=String(settings.title||'spcoa').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,70)||'spcoa';
+                spcoaV232Download(new Blob([output.target.buffer],{type:'video/mp4'}),`${slug}-${kind}-${canvas.width}x${canvas.height}-${repeats}x.mp4`);
+                return `Saved ${total} frames × ${repeats} loops · ${(encoded/fps).toFixed(1)} seconds · ${canvas.width} × ${canvas.height}`;
+            }finally{
+                if(output&&!finalized)try{await output.cancel();}catch(e){console.warn('Studio encoder cleanup',e);}
+                const restored=await Promise.allSettled(locks.map(async l=>{
+                    try{if(l.obs)await l.w.__mpStudioAnimationFinish(l.obs);}
+                    finally{try{if(l.drawings!==undefined)l.w.__mpSetAnnotations(l.drawings);}finally{await l.w.__mpGifFinish(l.analysis);}}
+                }));
+                const errors=restored.filter(r=>r.status==='rejected');if(errors.length){console.warn('Studio restore incomplete',errors);throw new Error('Map restore incomplete; close Studio and refresh the map. A video may already have been downloaded.');}
+            }
+        }
+
         function spcoaV232InstallGraphicsStudio() {
             if(!savePng || document.getElementById("spcoa-create-graphic"))return;
             const button=document.createElement("button");button.type="button";button.id="spcoa-create-graphic";
@@ -6784,7 +6857,7 @@ if (!__MP_CHILD) {
             `;document.head.appendChild(style);
             const dialog=document.createElement("dialog");dialog.id="spcoa-graphics-studio";
             dialog.setAttribute("aria-labelledby","gs-heading");
-            dialog.innerHTML=`<div class="gs-head"><div><h2 id="gs-heading">Graphics Studio</h2><p>Turn your current SPCOA analysis into a shareable graphic.</p></div><button type="button" data-gs="close" aria-label="Close Graphics Studio">Close</button></div>
+            dialog.innerHTML=`<div class="gs-head"><div><h2 id="gs-heading">Graphics Studio</h2><p>Turn your current SPCOA analysis into a shareable graphic or animated MP4.</p></div><button type="button" data-gs="close" aria-label="Close Graphics Studio">Close</button></div>
                 <div class="gs-body"><div class="gs-controls">
                 <label>Headline<input data-gs="title" maxlength="120" value="Mesoscale Analysis" placeholder="e.g. Snow developing across western Nebraska"></label>
                 <label>Subtitle<input data-gs="subtitle" maxlength="140" placeholder="Optional description of the analysis"></label>
@@ -6816,9 +6889,14 @@ if (!__MP_CHILD) {
                 <label>Output size<select data-gs="format"><option value="fit" selected>Fit to map · 1600 px wide</option><option value="wide">Landscape · 1600 × 900</option><option value="hd">Full HD · 1920 × 1080</option><option value="square">Square · 1200 × 1200</option><option value="portrait">Portrait · 1080 × 1350</option><option value="map">Clean map only</option></select></label>
                 <label>Valid times<select data-gs="timeMode"><option value="local">Browser local time</option><option value="utc">UTC</option></select></label>
                 <label>Theme<select data-gs="theme"><option value="navy">Dark blue</option><option value="light">Light</option><option value="neutral">Neutral gray</option></select></label>
-                <p class="gs-note">Snapshot of your current map. Analysis and observation times use your browser time zone by default. Unverified or unavailable observation times remain identified. Close Studio to change map layers or drawings. Verify before sharing.</p>
+                <details class="gs-layout" open><summary>Animated graphic (MP4)</summary><div class="gs-placement">
+                <label>Animation source<select data-gs="animation"><option value="model">SPCOA analysis timeline</option><option value="satellite">Satellite archive · active panel</option><option value="radar">Radar archive · active panel</option></select></label>
+                <label>Video speed<select data-gs="videoSpeed"><option value="slow">Slow · 700 ms/frame</option><option value="normal" selected>Normal · 300 ms/frame</option><option value="fast">Fast · 100 ms/frame</option></select></label>
+                <label>Video loops<select data-gs="videoLoops"><option value="1">1×</option><option value="2">2×</option><option value="3" selected>3×</option><option value="5">5×</option></select></label>
+                <p class="gs-note">PNG preview remains a snapshot. Model animation synchronizes all visible panels. Radar/satellite animate the active panel only; other panels are snapshots. Other live overlays in the animated panel may update independently; use only the intended observation layer for a clean loop. At least two frames required.</p></div></details>
+                <p class="gs-note">Analysis and observation times use your browser time zone by default. Unverified or unavailable observation times remain identified. Close Studio to change map layers or drawings. Verify before sharing.</p>
                 </div><div class="gs-preview"><div class="gs-stage"><canvas data-gs="canvas" aria-label="Graphic preview" hidden></canvas><span data-gs="placeholder">Preparing current map…</span></div>
-                <div class="gs-actions"><button type="button" data-gs="download" class="gs-primary" disabled>Download PNG</button><button type="button" data-gs="copy" disabled>Copy Image</button><button type="button" data-gs="caption" disabled>Copy Caption</button><button type="button" data-gs="refresh">Refresh Map</button></div>
+                <div class="gs-actions"><button type="button" data-gs="download" class="gs-primary" disabled>Download PNG</button><button type="button" data-gs="video" disabled>Save Animated MP4</button><button type="button" data-gs="copy" disabled>Copy Image</button><button type="button" data-gs="caption" disabled>Copy Caption</button><button type="button" data-gs="refresh">Refresh Map</button></div>
                 <div class="gs-status" data-gs="status" role="status" aria-live="polite"></div></div></div>`;
             document.body.appendChild(dialog);
             const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
@@ -6846,7 +6924,8 @@ if (!__MP_CHILD) {
             }
             const report=message=>{status.textContent=message;};
             const controls=()=>{
-                for(const key of ["download","copy","caption"])get(key).disabled=busy||actionBusy||!valid;
+                for(const key of ["download","copy","caption","video"])get(key).disabled=busy||actionBusy||!valid;
+                for(const key of ["animation","videoSpeed","videoLoops"])get(key).disabled=busy||actionBusy;
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
@@ -6906,6 +6985,14 @@ if (!__MP_CHILD) {
                 else {report(`Enter exactly ${defs.length} nonempty labels separated by |. Last valid labels are retained.`);}
             });
             for(const key of ["download","copy","caption"])get(key).addEventListener("click",()=>void action(key));
+            get('video').addEventListener('click',async()=>{
+                if(!valid||busy||actionBusy||hostGifExporting||savedLayoutApplying)return;
+                actionBusy=true;hostGifExporting=true;const oldPng=savePng.disabled,oldVideo=saveVideo?.disabled;
+                savePng.disabled=true;if(saveVideo)saveVideo.disabled=true;controls();
+                try{const message=await spcoaV259StudioVideo(settings(),get('animation').value,get('videoSpeed').value,get('videoLoops').value,report);report(message);}
+                catch(e){console.error('[SPCOA V259] Studio video failed',e);report('Animated MP4 failed: '+(e.message||e));}
+                finally{hostGifExporting=false;actionBusy=false;savePng.disabled=oldPng;if(saveVideo)saveVideo.disabled=oldVideo;lastTimelineValue=null;syncHostFromActiveChild();controls();}
+            });
             get("refresh").addEventListener("click",()=>void capture());
             get("close").addEventListener("click",()=>{if(!busy&&!actionBusy)dialog.close();});
             dialog.addEventListener("cancel",event=>{if(busy||actionBusy)event.preventDefault();});
@@ -28397,6 +28484,62 @@ window.__mpGifSetRun = async function(item) {
     // Let the browser submit canvas/map rendering before compositing a frame.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return true;
+};
+// V259: lock observation playback for a Studio export; retain the exact frame plan.
+window.__mpStudioAnimationBegin = async function(kind) {
+    const sat=spcoaV251,rad=spcoaRadarPlayback;
+    if(sat.exporting||rad.exporting)throw new Error('Another observation export is in progress.');
+    const state={kind,sat:{active:sat.active,playing:sat.playing,index:sat.index,time:sat.time},
+        rad:{active:rad.active,playing:rad.playing,index:rad.index}};
+    spcoaV251Pause();spcoaRadarPlaybackPause('Paused for Graphics Studio');
+    sat.exporting=true;rad.exporting=true;
+    try {
+        const deadline=Date.now()+65000;
+        while((sat.busy||rad.loading)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,80));
+        if(sat.busy||rad.loading)throw new Error('An observation frame is still loading. Retry when ready.');
+        rad.queued=null;
+        // Record the last fully rendered frame, not an in-flight index.
+        state.sat.index=sat.index;state.sat.time=sat.time;state.rad.index=rad.index;
+        if(kind==='satellite'){
+            if(!spcoaV251CanPlay(SPCOA_GOES_LAYER_CONFIG[spcoaReadGoesPrefs().product]))throw new Error('Select a satellite product with an archive.');
+            if(!await spcoaV251Prepare()||sat.frames.length<2)throw new Error(sat.status||'Satellite needs at least two archived frames.');
+            state.count=sat.frames.length;state.plan=sat.frames.map(f=>f.time);
+        }else if(kind==='radar'){
+            if(!rad.active&&!await spcoaRadarPlaybackPrepare())throw new Error('Radar archive unavailable.');
+            if(rad.frames.length<2)throw new Error('Radar needs at least two archived frames.');
+            state.count=rad.frames.length;state.plan=rad.frames.slice();
+        }
+        return state;
+    }catch(e){await window.__mpStudioAnimationFinish(state);throw e;}
+};
+window.__mpStudioAnimationSeek = async function(state,index){
+    if(state.kind==='satellite'){
+        if(spcoaV251.frames[index]?.time!==state.plan[index]||!await spcoaV251Show(index))throw new Error('Satellite frame '+(index+1)+' failed: '+spcoaV251.status);
+        if(spcoaV251.time!==state.plan[index])throw new Error('Satellite valid time did not advance.');
+    }else if(state.kind==='radar'){
+        const a=spcoaRadarPlayback;
+        if(a.frames[index]!==state.plan[index])throw new Error('Radar timeline changed during export.');
+        const previous=a.displayedAt;
+        await spcoaRadarPlaybackShow(index);
+        if(a.index!==index||a.loading||a.displayedAt===previous||!a.status.startsWith('Paused ·'))throw new Error('Radar frame '+(index+1)+' failed: '+a.status);
+    }
+};
+window.__mpStudioAnimationFinish = async function(state){
+    const sat=spcoaV251,rad=spcoaRadarPlayback,errors=[];
+    try{
+        if(!state.sat.active&&sat.active){spcoaV251Clear();await spcoaGoesRefresh(true);}
+        else if(state.sat.active&&sat.active&&state.kind==='satellite'){
+            const i=sat.frames.findIndex(f=>f.time===state.sat.time);
+            if(!await spcoaV251Show(i<0?Math.min(state.sat.index,sat.frames.length-1):i))throw new Error('Could not restore satellite frame.');
+        }
+    }catch(e){errors.push(e.message||String(e));}
+    finally{sat.exporting=false;if(state.sat.playing&&sat.active){sat.playing=true;spcoaV251Tick();}}
+    try{
+        if(!state.rad.active&&rad.active)spcoaRadarPlaybackStop(true);
+        else if(state.rad.active&&rad.active&&state.kind==='radar')await spcoaRadarPlaybackShow(Math.min(state.rad.index,rad.frames.length-1));
+    }catch(e){errors.push(e.message||String(e));}
+    finally{rad.exporting=false;if(state.rad.playing&&rad.active&&!rad.loading){rad.playing=true;rad.lastHistoryCheck=0;rad.timer=setTimeout(()=>{if(rad.active&&rad.playing&&!rad.loading)void spcoaRadarPlaybackShow((rad.index+1)%rad.frames.length);},100);}spcoaRadarPlaybackSyncUi();}
+    if(errors.length)throw new Error(errors.join('; '));
 };
 window.__mpGifFrame = async function(width = SPCOA_GIF_PANEL_WIDTH) {
     if (!window.__spcoaGifExporting) throw new Error("GIF export is not running.");
