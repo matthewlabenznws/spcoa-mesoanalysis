@@ -1,4 +1,4 @@
-/* V256: capability-gated IEM ABI archives, 24 five-minute slots, and rolling playback metadata refresh. */
+/* V257: S3-backed rolling ABI image archive; georeferenced image sources, existing satellite playback and video export. */
 /* V255: repeat full satellite timeline within exported MP4; bounded composed-frame cache. */
 /* V254: retained satellite raster frames, bounded lookahead and much faster playback. */
 /* V253: four-hour satellite archive, faster playback and satellite MP4. */
@@ -503,7 +503,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V256"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V257"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2021,7 +2021,7 @@ function spcoaSaveGoesPrefs(value, broadcast=true) {
 // radar, sector and drawing synchronization is deliberately unchanged.
 window.__spcoaGetGoesPrefs = () => ({...spcoaReadGoesPrefs()});
 window.__spcoaApplyGoesPrefs = prefs => spcoaSaveGoesPrefs(prefs,false);
-/* V251: time-enabled satellite playback; no ABI archive or server-side storage. */
+/* V257: time-enabled satellite playback, including the dedicated rolling S3 ABI archive. */
 function spcoaV251Date(value){
     if(typeof value==='string'){
         value=value.trim().replace(/(\d{4}-\d\d-\d\d)-T/,'$1T').replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d)/,'$1T$2').replace(/ UTC$/i,'Z');
@@ -2088,14 +2088,44 @@ function spcoaV251Dimension(xml,config){
     return {frames,latest:spcoaObsRecent(spcoaV251Date(rawDefault),12)||spcoaObsRecent(frames.at(-1)?.time,12)};
 }
 function spcoaV251Capabilities(c){return c.provider==='gibs'?SPCOA_NASA_GIBS_WMTS+'/wmts.cgi?SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0':SPCOA_ECCC_GEOMET_WMS+'?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities&layer='+encodeURIComponent(c.layer);}
+const SPCOA_V257_ABI_BASE='https://spcoa-mesoanalysis.s3.us-east-2.amazonaws.com/spcoa/satellite/abi/v1/';
+let spcoaV257AbiManifestRequest=null;
+// One in-flight manifest request per map. No imagery is fetched for other bands.
+async function spcoaV257AbiManifest(){
+    if(!spcoaV257AbiManifestRequest){
+        const task=spcoaV250FetchText(SPCOA_V257_ABI_BASE+'manifest.json',14000)
+            .then(raw=>JSON.parse(raw)).finally(()=>{if(spcoaV257AbiManifestRequest===task)spcoaV257AbiManifestRequest=null;});
+        spcoaV257AbiManifestRequest=task;
+    }
+    return spcoaV257AbiManifestRequest;
+}
+function spcoaV257AbiFrames(m,c,now=Date.now()){
+    const band=/^conus_ch(0[1-9]|1[0-6])$/.exec(c?.layer||'')?.[1];
+    const bounds=m?.bounds_lonlat;
+    if(!band||m?.schema!=='spcoa-abi-archive-v1'||m.crs!=='EPSG:3857'||m.width!==2400||m.height!==1349||
+       !Array.isArray(bounds)||bounds.length!==4||!bounds.every(Number.isFinite)||
+       !bounds.every((v,i)=>v===[-125,24,-66,50][i]))throw new Error('Invalid ABI archive manifest or geographic bounds');
+    const [w,s,e,n]=bounds;
+    // MapLibre image sources take clockwise lon/lat corners; the pixels are
+    // already Web Mercator, so there is no lat/lon resampling or tile URL.
+    const coordinates=[[w,n],[e,n],[e,s],[w,s]];
+    const list=m.bands?.[band]?.frames;
+    if(!Array.isArray(list))throw new Error('ABI band '+band+' missing from archive manifest');
+    const frames=[];
+    const pathPattern=new RegExp('^B'+band+'/[0-9]{8}T[0-9]{6}Z_[a-f0-9]{64}\\.png$');
+    for(const row of list){
+        const t=spcoaV251Date(row?.provider_reported_utc),path=row?.image_path;
+        if(!t||t.getTime()>now+120000||t.getTime()<now-125*60000||typeof path!=='string'||!pathPattern.test(path))continue;
+        const url=SPCOA_V257_ABI_BASE+path;
+        // Never load an arbitrary URL supplied by a malformed manifest.
+        if(row.url!==url)continue;
+        frames.push({time:t.toISOString(),url,coordinates,providerReported:true});
+    }
+    return spcoaV256LimitFrames(frames,c);
+}
 async function spcoaV251Archive(c){
     if(c.provider==='iem'){
-        // IEM's documented live WMS must not be assumed to honor TIME. Only
-        // enable historical requests when it explicitly advertises a time extent.
-        const xml=await spcoaV250FetchText(SPCOA_IEM_GOES_WMS+'?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities',14000);
-        const frames=spcoaV251Dimension(xml,c).frames;
-        if(frames.length<2)throw new Error('IEM has not advertised historical ABI frames for this band; live imagery remains available');
-        return frames;
+        return spcoaV257AbiFrames(await spcoaV257AbiManifest(),c);
     }
     if(c.provider==='nesdis'){
         const endpoint=SPCOA_NOAA_SATELLITE_ROOT+'/MERGEDGC_Last_24hr/ImageServer/query';
@@ -2114,7 +2144,8 @@ async function spcoaV251Archive(c){
 }
 function spcoaV251FrameUrl(c,f){
     if(c.provider==='nesdis')return SPCOA_NOAA_SATELLITE_ROOT+'/MERGEDGC_Last_24hr/ImageServer/exportImage?f=image&format=png32&transparent=true&bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&time='+Date.parse(f.time)+'&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicLockRaster',lockRasterIds:[f.id]}));
-    if(c.provider==='geomet'||c.provider==='iem')return spcoaGoesRasterUrl(c,0).replace(/&v=\d+$/,'')+'&TIME='+encodeURIComponent(f.request);
+    if(c.provider==='iem')return f.url;
+    if(c.provider==='geomet')return spcoaGoesRasterUrl(c,0).replace(/&v=\d+$/,'')+'&TIME='+encodeURIComponent(f.request);
     if(c.provider==='gibs')return SPCOA_NASA_GIBS_WMTS+'/'+encodeURIComponent(c.layer)+'/default/'+encodeURIComponent(f.request)+'/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png';
     throw new Error('Satellite playback not supported');
 }
@@ -2132,7 +2163,7 @@ function spcoaV251InstallControls(panel){
         if(wrap.hidden)return;
         const playable=spcoaV251CanPlay(c),controls=wrap.querySelector('#spcoa-v251-controls');controls.style.display=playable?'grid':'none';
         const state=(__MP_CHILD?window.__spcoaV251State:window.__spcoaV251HostState)?.()||{};
-        wrap.querySelector('#spcoa-v251-note').textContent=!playable?'Playback is unavailable for this product. Live imagery only.':state.status||(c?.provider==='iem'?'ABI playback: up to 24 observations at five-minute intervals · checks provider archive on Play':'Up to 4 hours of available imagery · provider archive');
+        wrap.querySelector('#spcoa-v251-note').textContent=!playable?'Playback is unavailable for this product. Live imagery only.':state.status||(c?.provider==='iem'?'ABI playback: up to 24 archived images · five-minute updates · CONUS · provider-reported times':'Up to 4 hours of available imagery · provider archive');
         const n=state.count||0,idx=state.index||0;
         wrap.querySelector('#spcoa-v251-frame').textContent=state.active&&n?`Frame ${idx+1} of ${n} · ${state.time?new Date(state.time).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}):'Loading'}`:'Live imagery';
         const slider=wrap.querySelector('#spcoa-v251-slider');slider.max=Math.max(0,n-1);if(slider!==document.activeElement)slider.value=idx;slider.disabled=!n||state.busy||state.exporting;
@@ -11942,7 +11973,7 @@ let spcoaGoesValidTime=null;
 let spcoaGoesValidChecked=false;
 let spcoaGoesMetadataPending=null;
 function spcoaV250SatelliteStamp(config,time,checked){
-    if(spcoaGoesActiveMode==='playback'&&time)return 'Satellite valid: '+spcoaObsFormat(time);
+    if(spcoaGoesActiveMode==='playback'&&time)return (config?.provider==='iem'?'Satellite time (provider-reported): ':'Satellite valid: ')+spcoaObsFormat(time);
     if(!time)return "Satellite valid: "+(checked?"time unavailable":"checking provider...");
     // Live feeds may update between the image and metadata requests. For NOAA
     // the companion time is specifically NOT the cached tile's verified time.
@@ -12053,7 +12084,8 @@ function spcoaV254Drop(entry){
 }
 function spcoaV254Trim(){
     const a=spcoaV251;
-    while(a.cache.size>SPCOA_V254_SAT_CACHE_LIMIT){
+    const limit=SPCOA_GOES_LAYER_CONFIG[a.product]?.provider==='iem'?25:SPCOA_V254_SAT_CACHE_LIMIT;
+    while(a.cache.size>limit){
         const victim=Array.from(a.cache.values()).find(e=>e.id!==SPCOA_GOES_SOURCE_ID&&e.id!==a.pendingId&&e.ready);
         if(!victim)break;spcoaV254Drop(victim);
     }
@@ -12070,7 +12102,10 @@ function spcoaV254Frame(i,c){
     entry={key,id,ready:false,promise:null};a.cache.set(key,entry);
     entry.promise=(async()=>{
         try{
-            map.addSource(id,{type:'raster',tiles:[spcoaV251FrameUrl(c,f)],tileSize:256,...(c.provider==='gibs'?{maxzoom:6}:{}),attribution:spcoaGoesAttribution(c)});
+            const source=c.provider==='iem'
+                ?{type:'image',url:f.url,coordinates:f.coordinates,attribution:spcoaGoesAttribution(c)}
+                :{type:'raster',tiles:[spcoaV251FrameUrl(c,f)],tileSize:256,...(c.provider==='gibs'?{maxzoom:6}:{}),attribution:spcoaGoesAttribution(c)};
+            map.addSource(id,source);
             // Keep the raster stage visible to MapLibre's tile scheduler, but
             // beneath the displayed image. Set opacity to zero after loading.
             map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':0.001,'raster-opacity-transition':{duration:0,delay:0},'raster-fade-duration':0}},map.getLayer(SPCOA_GOES_SOURCE_ID)?SPCOA_GOES_SOURCE_ID:spcoaGoesBeforeLayerId());
@@ -12091,7 +12126,7 @@ function spcoaV254Preload(){
 // Drop inactive rasters on camera movement to avoid a full archive's worth
 // of parallel requests at the new extent. Playback warms the new view again.
 map.on('movestart',()=>{
-    const a=spcoaV251;if(!a.active)return;
+    const a=spcoaV251;if(!a.active||SPCOA_GOES_LAYER_CONFIG[a.product]?.provider==='iem')return;
     for(const e of Array.from(a.cache.values()))if(e.id!==SPCOA_GOES_SOURCE_ID&&e.id!==a.pendingId)spcoaV254Drop(e);
 });
 async function spcoaV251Show(i,automatic=false){
@@ -12122,24 +12157,38 @@ async function spcoaV251Show(i,automatic=false){
             if(map.getLayer(old))map.removeLayer(old);if(map.getSource(old))map.removeSource(old);
         }
         promoted=true;SPCOA_GOES_SOURCE_ID=id;spcoaGoesActiveKey=key;spcoaGoesValidProduct=a.product;spcoaGoesValidTime=new Date(f.time);spcoaGoesValidChecked=true;spcoaGoesTilesReady=true;spcoaGoesMetadataPending=null;spcoaGoesActiveMode='playback';
-        a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status='Archive · '+(a.playing?'Playing':'Paused')+' · '+Array.from(a.cache.values()).filter(e=>e.ready).length+'/'+a.frames.length+' frames cached';
+        a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status=(c.provider==='iem'?'ABI archive · ':'Archive · ')+(a.playing?'Playing':'Paused')+' · '+Array.from(a.cache.values()).filter(e=>e.ready).length+'/'+a.frames.length+' frames cached'+(c.provider==='iem'?' · provider-reported time':'');
         spcoaGoesActiveLabel=(c.displayLabel||c.label)+' · '+spcoaGoesValidText();spcoaGoesStatus(spcoaGoesActiveLabel);return true;
-    }catch(e){if(token===a.token){a.status=e.message+' · previous frame retained';spcoaV251Pause();}return false;}
+    }catch(e){if(token===a.token){a.status=e.message+' · previous frame retained';if(c.provider==='iem'){a.archiveChecked=0;a.archiveNext=null;a.status+=' · press Play to refresh archive';}spcoaV251Pause();}return false;}
     finally{if(token===a.token){
         if(!promoted&&entry){
             if(swapped&&map.getLayer(old))map.setPaintProperty(old,'raster-opacity',spcoaReadGoesPrefs().opacity/100);
             if(swapped||!entry.ready)spcoaV254Drop(entry);
             else if(map.getLayer(id))map.setPaintProperty(id,'raster-opacity',0);
         }
-        a.pendingId=null;a.busy=false;spcoaV254Trim();if(promoted)spcoaV254Preload();
+        a.pendingId=null;a.busy=false;
+        if(promoted&&c.provider==='iem'){const keep=new Set(a.frames.map(f=>'sat-playback|'+a.product+'|'+f.time));for(const e of [...a.cache.values()])if(e.id!==SPCOA_GOES_SOURCE_ID&&!keep.has(e.key))spcoaV254Drop(e);}
+        spcoaV254Trim();if(promoted)spcoaV254Preload();
     }}
 }
 async function spcoaV251Prepare(){const a=spcoaV251,p=spcoaReadGoesPrefs(),c=SPCOA_GOES_LAYER_CONFIG[p.product];if(!spcoaV251CanPlay(c))return false;
-    if(a.active&&a.product===p.product&&a.frames.length){spcoaV256RefreshArchive();return true;}
+    if(a.active&&a.product===p.product&&a.frames.length){
+        if(c.provider==='iem'&&Date.now()-a.archiveChecked>=SPCOA_V256_ARCHIVE_POLL_MS&&!a.exporting){
+            const currentToken=a.token;a.busy=true;
+            try{const frames=await spcoaV251Archive(c);
+                if(currentToken!==a.token||p.product!==spcoaReadGoesPrefs().product)return false;
+                a.archiveChecked=Date.now();a.archiveNext=null;
+                if(frames.length<2){a.status='ABI archive has '+frames.length+'/24 recent frames · use Live while archive builds';return false;}
+                spcoaV257ApplyArchive(frames);
+            }catch(e){if(currentToken===a.token)a.status='ABI archive refresh failed: '+e.message;return false;}
+            finally{if(currentToken===a.token)a.busy=false;}
+        }else spcoaV256RefreshArchive();
+        return true;
+    }
     if(a.busy)return false;const token=++a.token;a.busy=true;a.product=p.product;a.status='Loading provider archive…';
     try{const frames=await spcoaV251Archive(c);if(token!==a.token||p.product!==spcoaReadGoesPrefs().product)return false;
-        if(frames.length<2){a.status='No sub-hourly archive frames available for this product.';return false;}
-        ++spcoaGoesGeneration;spcoaGoesMetadataPending=null;a.frames=frames;a.archiveChecked=Date.now();a.index=frames.length-1;a.active=true;a.time=null;a.status='Archive ready';return true;
+        if(frames.length<2){a.status=c.provider==='iem'?`ABI archive building · ${frames.length}/24 recent frames · at least two required for playback. Live imagery remains available.`:'No sub-hourly archive frames available for this product.';return false;}
+        ++spcoaGoesGeneration;spcoaGoesMetadataPending=null;a.frames=frames;a.archiveChecked=Date.now();a.index=frames.length-1;a.active=true;a.time=null;a.status=c.provider==='iem'?`ABI archive ready · ${frames.length}/24 frames · provider-reported times`:'Archive ready';return true;
     }catch(e){if(token===a.token)a.status='Archive unavailable: '+e.message;return false;}finally{if(token===a.token)a.busy=false;}}
 // Refresh metadata asynchronously; only replace the timeline at a loop boundary.
 // Do not mutate a timeline used by an in-flight frame or a video export.
@@ -12153,15 +12202,17 @@ function spcoaV256RefreshArchive(){
     }).catch(e=>console.info('Satellite archive refresh deferred',e.message)).finally(()=>{if(a.archivePending===pending)a.archivePending=null;});
     a.archivePending=pending;
 }
-function spcoaV256RollArchive(){
+function spcoaV257ApplyArchive(next){
     const a=spcoaV251;
-    if(!a.archiveNext||a.busy||a.exporting||a.index!==a.frames.length-1)return false;
-    const next=a.archiveNext;a.archiveNext=null;
     const keep=new Set(next.map(f=>'sat-playback|'+a.product+'|'+f.time));
     for(const e of [...a.cache.values()])if(!keep.has(e.key)&&e.id!==SPCOA_GOES_SOURCE_ID)spcoaV254Drop(e);
     const current=a.time;a.frames=next;
     const idx=next.findIndex(f=>f.time===current);a.index=idx<0?next.length-1:idx;
-    return true;
+}
+function spcoaV256RollArchive(){
+    const a=spcoaV251;
+    if(!a.archiveNext||a.busy||a.exporting||a.index!==a.frames.length-1)return false;
+    const next=a.archiveNext;a.archiveNext=null;spcoaV257ApplyArchive(next);return true;
 }
 function spcoaV251Tick(){const a=spcoaV251;clearTimeout(a.timer);if(!a.playing||!a.active||document.hidden)return;spcoaV256RefreshArchive();a.timer=setTimeout(async()=>{if(!a.playing)return;const rolled=spcoaV256RollArchive();if(await spcoaV251Show(rolled?0:(a.index+1)%a.frames.length,true))spcoaV251Tick();},0);}
 function spcoaV255SatelliteLoopCount(value){return [1,2,3,5].includes(Number(value))?Number(value):3;}
