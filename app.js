@@ -1,3 +1,5 @@
+/* V264: match standalone radar playback and MP4 timing to satellite; preserve rendered-frame handoff. */
+/* V263: simplify displayed satellite timestamps without changing archive metadata or time matching. */
 /* V262: reuse the viewer’s existing NOAA/NWS logo asset in Graphics Studio, with optional custom logos. */
 /* V261: optional full-width Graphics Studio office header and footer, editable website and local logo uploads. */
 /* V259: animated Graphics Studio MP4 using the existing panel capture and graphic compositor. */
@@ -507,7 +509,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V262"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V264"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -2168,7 +2170,7 @@ function spcoaV251InstallControls(panel){
         if(wrap.hidden)return;
         const playable=spcoaV251CanPlay(c),controls=wrap.querySelector('#spcoa-v251-controls');controls.style.display=playable?'grid':'none';
         const state=(__MP_CHILD?window.__spcoaV251State:window.__spcoaV251HostState)?.()||{};
-        wrap.querySelector('#spcoa-v251-note').textContent=!playable?'Playback is unavailable for this product. Live imagery only.':state.status||(c?.provider==='iem'?'ABI playback: up to 24 archived images · five-minute updates · CONUS · provider-reported times':'Up to 4 hours of available imagery · provider archive');
+        wrap.querySelector('#spcoa-v251-note').textContent=!playable?'Playback is unavailable for this product. Live imagery only.':state.status||(c?.provider==='iem'?'ABI playback: up to 24 archived images · five-minute updates · CONUS':'Up to 4 hours of available imagery · provider archive');
         const n=state.count||0,idx=state.index||0;
         wrap.querySelector('#spcoa-v251-frame').textContent=state.active&&n?`Frame ${idx+1} of ${n} · ${state.time?new Date(state.time).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}):(state.busy?'Loading':'Not displayed')}`:'Live imagery';
         const slider=wrap.querySelector('#spcoa-v251-slider');slider.max=Math.max(0,n-1);if(slider!==document.activeElement)slider.value=idx;slider.disabled=!n||state.busy||state.exporting;
@@ -3337,11 +3339,11 @@ function spcoaInstallRadarPlaybackControls(){
     duration.title="Radar history duration; 5-minute steps";
     duration.addEventListener("change",()=>spcoaRadarPlaybackUiCommand("duration",duration.value));
     const speed=document.createElement("select");speed.id="spcoa-radar-playback-speed";
-    // V218: shorter holds; never show a frame until the image is ready.
-    for(const [value,name] of [["800","Slow"],["250","Normal"],["100","Fast"],["40","Very Fast"]]){
+    // V264: match satellite playback speed settings; wait for rendering.
+    for(const [value,name] of [["200","Slow"],["90","Normal"],["40","Fast"]]){
         const option=document.createElement("option");option.value=value;option.textContent=name;speed.appendChild(option);
     }
-    speed.value="250";
+    speed.value="90";
     speed.addEventListener("change",()=>spcoaRadarPlaybackUiCommand("speed",speed.value));
     settings.append(document.createTextNode("History"),duration,document.createTextNode("Speed"),speed);
     const slider=document.createElement("input");
@@ -3437,7 +3439,7 @@ function spcoaRadarPlaybackSyncUi(){
     if(duration){duration.disabled=mrmsLiveOnly||!!state?.exporting;
         if(duration!==document.activeElement)duration.value=String(state?.duration||30);}
     if(speed){speed.disabled=mrmsLiveOnly||!!state?.exporting;
-        if(speed!==document.activeElement)speed.value=String(state?.speed||250);}
+        if(speed!==document.activeElement)speed.value=String(state?.speed||90);}
     // Do NOT disable saving just because an animation frame is loading.
     // The exporter safely waits for that in-flight transition to finish.
     if(exportLoops)exportLoops.disabled=mrmsLiveOnly||!!state?.exporting;
@@ -12188,11 +12190,11 @@ let spcoaGoesValidTime=null;
 let spcoaGoesValidChecked=false;
 let spcoaGoesMetadataPending=null;
 function spcoaV250SatelliteStamp(config,time,checked){
-    if(spcoaGoesActiveMode==='playback'&&time)return (config?.provider==='iem'?'Satellite time (provider-reported): ':'Satellite valid: ')+spcoaObsFormat(time);
+    if(spcoaGoesActiveMode==='playback'&&time)return 'Satellite valid: '+spcoaObsFormat(time);
     if(!time)return "Satellite valid: "+(checked?"time unavailable":"checking provider...");
     // Live feeds may update between the image and metadata requests. For NOAA
     // the companion time is specifically NOT the cached tile's verified time.
-    return (config?.provider==='nesdis'?"Satellite latest reported: ":"Satellite valid (provider-reported): ")+
+    return (config?.provider==='nesdis'?"Satellite latest reported: ":"Satellite valid: ")+
         spcoaObsFormat(time)+(config?.provider==='nesdis'?" (tile time unverified)":"");
 }
 function spcoaGoesValidText(){
@@ -12447,7 +12449,7 @@ async function spcoaV251Show(i,automatic=false){
             if(map.getLayer(old))map.removeLayer(old);if(map.getSource(old))map.removeSource(old);
         }
         promoted=true;SPCOA_GOES_SOURCE_ID=id;spcoaGoesActiveKey=key;spcoaGoesValidProduct=a.product;spcoaGoesValidTime=new Date(f.time);spcoaGoesValidChecked=true;spcoaGoesTilesReady=true;spcoaGoesMetadataPending=null;spcoaGoesActiveMode='playback';
-        a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status=(c.provider==='iem'?'ABI archive · ':'Archive · ')+(a.playing?'Playing':'Paused')+' · '+Array.from(a.cache.values()).filter(e=>e.ready).length+'/'+a.frames.length+' frames cached'+(c.provider==='iem'?' · provider-reported time':'');
+        a.index=i;a.time=f.time;a.displayedAt=Date.now();a.status=(c.provider==='iem'?'ABI archive · ':'Archive · ')+(a.playing?'Playing':'Paused')+' · '+Array.from(a.cache.values()).filter(e=>e.ready).length+'/'+a.frames.length+' frames cached';
         if(spcoaV260.syncRadar&&!a.exporting){
             try{
                 const matched=await spcoaV260SyncRadarToSatellite(new Date(f.time));
@@ -12487,7 +12489,7 @@ async function spcoaV251Prepare(){const a=spcoaV251,p=spcoaReadGoesPrefs(),c=SPC
     if(a.busy)return false;const token=++a.token;a.busy=true;a.product=p.product;a.status='Loading provider archive…';
     try{const frames=await spcoaV251Archive(c);if(token!==a.token||p.product!==spcoaReadGoesPrefs().product)return false;
         if(frames.length<2){a.status=c.provider==='iem'?`ABI archive building · ${frames.length}/24 recent frames · at least two required for playback. Live imagery remains available.`:'No sub-hourly archive frames available for this product.';return false;}
-        ++spcoaGoesGeneration;spcoaGoesMetadataPending=null;a.frames=frames;a.archiveChecked=Date.now();a.index=frames.length-1;a.active=true;a.time=null;a.status=c.provider==='iem'?`ABI archive ready · ${frames.length}/24 frames · provider-reported times`:'Archive ready';return true;
+        ++spcoaGoesGeneration;spcoaGoesMetadataPending=null;a.frames=frames;a.archiveChecked=Date.now();a.index=frames.length-1;a.active=true;a.time=null;a.status=c.provider==='iem'?`ABI archive ready · ${frames.length}/24 frames`:'Archive ready';return true;
     }catch(e){if(token===a.token)a.status='Archive unavailable: '+e.message;return false;}finally{if(token===a.token)a.busy=false;}}
 // Refresh metadata asynchronously; only replace the timeline at a loop boundary.
 // Do not mutate a timeline used by an in-flight frame or a video export.
@@ -12714,7 +12716,7 @@ document.addEventListener("visibilitychange",()=>{
    ========================================================================================= */
 const SPCOA_RADAR_PLAYBACK_WMS="https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi";
 const spcoaRadarPlayback={active:false,playing:false,loading:false,exporting:false,frames:[],index:0,
-    duration:30,speed:250,mode:null,site:null,relative:false,relativeEpoch:0,
+    duration:30,speed:SPCOA_V253_SAT_DEFAULT_SPEED,mode:null,site:null,relative:false,relativeEpoch:0,
     token:0,timer:null,controller:null,queued:null,cache:new Map(),displayedAt:0,
     refreshing:false,pendingHistory:null,lastHistoryCheck:0,historyEpoch:0,
     status:"Paused · Press Play to load recent frames",prefMode:null};
@@ -13290,7 +13292,7 @@ async function spcoaRadarPlaybackAction(action,value){
     if(a.exporting)return;
     if(action==="live"){spcoaRadarPlaybackStop(true);return;}
     if(action==="speed"){
-        a.speed=[40,100,250,800].includes(+value)?+value:250;
+        a.speed=SPCOA_V253_SAT_SPEEDS.includes(+value)?+value:SPCOA_V253_SAT_DEFAULT_SPEED;
         return;
     }
     if(action==="duration"){
@@ -13409,9 +13411,9 @@ async function spcoaRadarPlaybackExportMp4(requestedLoops=3){
             }
             if(!a.frames.length)throw new Error("No radar frames available");
             const media=await import("https://cdn.jsdelivr.net/npm/mediabunny@1.65.0/+esm");
-            const videoFps=15;
-            const repeatsPerObservation=6;
-            const frameSeconds=repeatsPerObservation/videoFps; // 0.4 s / observation
+            const videoFps=20;
+            const repeatsPerObservation=2;
+            const frameSeconds=repeatsPerObservation/videoFps; // V264: 0.1 s / observation, same as satellite MP4
             const captureWidth=1440;
             await spcoaRadarPlaybackShow(0);
             if(!a.active||a.index!==0||(a.mode==="mrms_polar"&&spcoaPolarImagePath!==a.frames[0].polar.image_path))throw new Error("First radar frame could not be loaded");
