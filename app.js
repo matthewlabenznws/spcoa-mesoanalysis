@@ -1,4 +1,4 @@
-/* V235: Studio local analysis time, clean themed panel keys and fit-to-map output. */
+/* V237: Prominent Graphics Studio takeaway card. V236 palette and branding unchanged. */
 /* V234: Graphics Studio clean banner-free composition, selectable element placement and optional text branding. */
 /* V233: responsive top drawing toolbar; no horizontal scrolling, wrap only when necessary. */
 /* V232: Graphics Studio, shareable PNG layouts, caption and clipboard export. */
@@ -347,7 +347,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V235"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V237"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -5987,7 +5987,7 @@ if (!__MP_CHILD) {
                 });
                 if(studio){
                     return {panels:await Promise.all(captures.map(async c=>{
-                        if(!c || typeof c.png!=="string" || !Number.isFinite(c.mapH) || !Array.isArray(c.footerItems))throw new Error("Panel needs V235. Hard refresh the viewer and try again.");
+                        if(!c || typeof c.png!=="string" || !Number.isFinite(c.mapH) || !Array.isArray(c.footerItems))throw new Error("Panel needs V237. Hard refresh the viewer and try again.");
                         return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};
                     }))};
                 }
@@ -6066,12 +6066,39 @@ if (!__MP_CHILD) {
             const times=source.panels.map(p=>p.analysisIso);
             return times[0] && times.every(t=>t===times[0]) ? times[0] : null;
         }
+        // V236: draw the Studio scalar key directly from the original palette.
+        // Proportional and equal-width bins retain their exact existing geometry.
+        function spcoaV236Legend(spec, width, theme, below) {
+            if(!spec || !Array.isArray(spec.colors) || !spec.colors.length)return null;
+            const c=document.createElement('canvas');c.width=Math.max(260,Math.round(width));c.height=below?112:120;
+            const ctx=c.getContext('2d');const pad=below?18:20,barX=pad,barW=c.width-2*pad,barY=42,barH=28;
+            if(!below){ctx.fillStyle=theme.bg;ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle=theme.muted;ctx.lineWidth=1;ctx.strokeRect(.5,.5,c.width-1,c.height-1);}
+            ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=theme.ink;ctx.font='600 26px Arial,sans-serif';
+            let title=String(spec.title||'');let titleSize=26;while(ctx.measureText(title).width>barW&&titleSize>14){ctx.font=`600 ${--titleSize}px Arial,sans-serif`;}
+            ctx.fillText(title,c.width/2,21,barW);
+            const colors=spec.colors,b=spec.bounds;
+            const proportional=Array.isArray(b)&&b.length===colors.length+1&&Number.isFinite(b[0])&&Number.isFinite(b[b.length-1])&&b[b.length-1]>b[0];
+            const at=i=>proportional?(b[i]-b[0])/(b[b.length-1]-b[0]):i/colors.length;
+            for(let i=0;i<colors.length;i++){
+                const x1=barX+Math.round(barW*at(i)),x2=barX+Math.round(barW*at(i+1));
+                if(Number.isFinite(x1)&&Number.isFinite(x2)&&x2>x1){ctx.fillStyle=colors[i];ctx.fillRect(x1,barY,x2-x1,barH);}
+            }
+            ctx.strokeStyle=theme.muted;ctx.globalAlpha=.4;ctx.strokeRect(barX+.5,barY+.5,barW-1,barH-1);ctx.globalAlpha=1;
+            ctx.font='500 22px Arial,sans-serif';ctx.textBaseline='top';ctx.fillStyle=theme.muted;
+            const labels=(spec.labels||[]).filter(d=>Number.isFinite(d.pct)&&d.text).sort((a,b)=>a.pct-b.pct);
+            const candidates=labels.map(d=>{const x=barX+Math.max(0,Math.min(1,d.pct))*barW,w=ctx.measureText(d.text).width;return {...d,x,w,left:Math.max(pad,Math.min(c.width-pad-w,x-w/2))};});
+            const kept=[];const last=candidates[candidates.length-1];
+            candidates.forEach((d,i)=>{const prev=kept[kept.length-1];if(i===0||i===candidates.length-1||((!prev||d.left>=prev.left+prev.w+12)&&(!last||d.left+d.w+12<=last.left)))kept.push(d);});
+            for(const d of kept){ctx.strokeStyle=theme.muted;ctx.beginPath();ctx.moveTo(d.x,barY+barH);ctx.lineTo(d.x,barY+barH+5);ctx.stroke();ctx.textAlign='left';ctx.fillText(d.text,d.left,barY+barH+10);}
+            return c;
+        }
         function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes) {
             const count=source.panels.length, panelW=1920, gap=8;
             const cols=count===1?1:2, rows=count===4?2:1;
-            const parts=source.panels.map(({image,legend,mapH,legendX,legendY,radarLegend,footerItems,analysisIso})=>{
-                const below=position==='below' && !!legend;
-                const rowH=below?Math.ceil(legend.height*1.55)+12:0;
+            const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,footerItems,analysisIso})=>{
+                const below=position==='below' && !!(legend||legendSpec);
+                const redesigned=position!=='original'?spcoaV236Legend(legendSpec,below?image.width*.72:Math.min(640,image.width*.55),theme,below):null;
+                const rowH=below?(redesigned?redesigned.height+16:Math.ceil(legend.height*1.55)+12):0;
                 // Keep parameter names, swatches and observation times, but omit the
                 // diagnostic version label and any duplicate analysis timestamp.
                 const items=footerItems.filter(i=>i.text && !/^SPCOA Analysis Valid:/i.test(i.text));
@@ -6098,9 +6125,10 @@ if (!__MP_CHILD) {
                     let x=(c.width-used)/2;const y=mapH+rowH+7+i*36+18;
                     row.forEach((item,j)=>{if(j)x+=28;if(item.color){ctx.fillStyle=item.color;ctx.fillRect(x,y-3,26,6);}ctx.fillStyle=theme.muted;ctx.fillText(item.text,x+(item.color?36:0),y);x+=item.width;});
                 });
-                if(legend){
-                    let x=legendX,y=legendY,w=legend.width,h=legend.height;
-                    if(below){w=Math.round(w*1.55);h=Math.round(h*1.55);x=Math.round((c.width-w)/2);y=mapH+6;}
+                if(legend||redesigned){
+                    const key=redesigned||legend;
+                    let x=legendX,y=legendY,w=key.width,h=key.height;
+                    if(below){if(!redesigned){w=Math.round(w*1.55);h=Math.round(h*1.55);}x=Math.round((c.width-w)/2);y=mapH+8;}
                     else if(position!=='original'){
                         const pad=18, top=position.startsWith('top'), right=position.endsWith('right');
                         // Leave room for the separately rendered MRMS four-type key.
@@ -6112,7 +6140,7 @@ if (!__MP_CHILD) {
                         const ratio=Math.min(1,(c.width-36)/w,Math.max(1,mapH-36)/h);w=Math.round(w*ratio);h=Math.round(h*ratio);
                         x=Math.max(0,Math.min(c.width-w,x));y=Math.max(0,Math.min(mapH-h,y));
                     }
-                    ctx.drawImage(legend,x,y,w,h);
+                    ctx.drawImage(key,x,y,w,h);
                 }
                 return c;
             });
@@ -6150,17 +6178,27 @@ if (!__MP_CHILD) {
                 let lines,step;
                 do{ctx.font=font(size,weight);lines=spcoaV232Wrap(ctx,value,width);step=Math.ceil(size*s*leading);if(lines.length<=maxLines||size<=12)break;size--;}while(true);
                 const [edge,align='left']=position.split('-');
-                return {lines,step,font:ctx.font,edge,align,color,kind,height:lines.length*step+(kind==='takeaway'?Math.round(36*s):kind==='brand'?Math.round(12*s):0)};
+                return {lines,step,font:ctx.font,edge,align,color,kind,height:lines.length*step+(kind==='takeaway'?Math.round(72*s):kind==='brand'?Math.round(12*s):0)};
             };
             const valid=commonTime?`Analysis valid: ${spcoaV235Time(commonTime,timeMode)}`:'Analysis valid: see individual panel times';
             const title=block(settings.title,44,700,1.12,2,settings.titlePosition,theme.ink);
             const sub=block(settings.subtitle,26,400,1.2,2,settings.subtitlePosition,theme.muted);
             const time=block(valid,22,500,1.2,2,'top-'+(settings.titlePosition.split('-')[1]||'center'),theme.muted);
-            const takeaway=block(settings.takeaway,23,500,1.22,3,settings.takeawayPosition,theme.ink,'takeaway',inner-2*p);
-            const brand=settings.brandEnabled?block(settings.brandText,20,700,1.18,2,settings.brandPosition,theme.ink,'brand',inner-2*p):null;
+            const takeawayInset=Math.round(26*s);
+            const takeaway=block(settings.takeaway,32,700,1.24,3,settings.takeawayPosition,theme.ink,'takeaway',inner-2*takeawayInset);
+            const brand=settings.brandEnabled?block(settings.brandText,24,700,1.18,2,settings.brandPosition,theme.ink,'brand',inner-4*p):null;
+            if(brand){
+                brand.style=settings.brandStyle||'badge';
+                const secondary=block(settings.brandSub,16,500,1.2,2,settings.brandPosition,theme.muted,'text',inner-4*p);
+                brand.secondary=secondary;
+                brand.height=brand.lines.length*brand.step+Math.round(20*s)+(secondary?secondary.height+Math.round(3*s):0);
+                ctx.font=brand.font;let maxText=Math.max(...brand.lines.map(t=>ctx.measureText(t).width));
+                if(secondary){ctx.font=secondary.font;maxText=Math.max(maxText,...secondary.lines.map(t=>ctx.measureText(t).width));}
+                brand.width=Math.min(inner,Math.ceil(maxText+Math.round(34*s)));
+            }
             const top=[title,sub,time,takeaway,brand].filter(b=>b?.edge==='top');
             const bottom=[title,sub,takeaway,brand].filter(b=>b?.edge==='bottom');
-            const credit=block('SPCOA Mesoanalysis · 3-km HRRR-based guidance',19,500,1.15,1,'bottom-center',theme.muted);
+            const credit=block('SPCOA Mesoanalysis · 3-km HRRR-based guidance',17,500,1.15,1,'bottom-center',theme.muted);
             bottom.push(credit);
             const total=bs=>bs.reduce((sum,b)=>sum+b.height+gap,0);
             if(fit){H=Math.ceil(2*p+total(top)+total(bottom)+inner*map.height/map.width);output.height=H;}
@@ -6171,12 +6209,29 @@ if (!__MP_CHILD) {
             function draw(b,y){
                 let left=p,right=W-p,ty=y;
                 if(b.kind==='takeaway'){
+                    // Stronger contrast and a distinct heading band; no hazard-level colors implied.
+                    const stroke=Math.max(2,Math.round(2*s)), band=Math.round(38*s);
+                    const radius=Math.round(8*s);
+                    ctx.save();ctx.beginPath();ctx.roundRect(p,y,inner,b.height,radius);ctx.clip();
                     ctx.fillStyle=theme.card;ctx.fillRect(p,y,inner,b.height);
-                    ctx.fillStyle=theme.accent;ctx.fillRect(p,y,Math.max(3,Math.round(4*s)),b.height);
-                    ctx.fillStyle=theme.accent;ctx.font=font(15,700);ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText('KEY TAKEAWAY',2*p,y+Math.round(6*s));
-                    ty+=Math.round(26*s);left=2*p;right=W-2*p;
+                    ctx.fillStyle=theme.accent;ctx.fillRect(p,y,inner,band);
+                    ctx.fillRect(p,y,Math.max(5,Math.round(6*s)),b.height);
+                    ctx.restore();
+                    ctx.strokeStyle=theme.accent;ctx.lineWidth=stroke;ctx.beginPath();ctx.roundRect(p+stroke/2,y+stroke/2,inner-stroke,b.height-stroke,radius);ctx.stroke();
+                    ctx.fillStyle=settings.theme==='light'?'#ffffff':'#102433';ctx.font=font(20,800);ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText('KEY TAKEAWAY',p+takeawayInset,y+band/2);
+                    ty+=Math.round(52*s);left=p+takeawayInset;right=W-p-takeawayInset;
                 }else if(b.kind==='brand'){
-                    ctx.fillStyle=theme.card;ctx.fillRect(p,y,inner,b.height);ty+=Math.round(6*s);left=2*p;right=W-2*p;
+                    const bw=b.width,bx=b.align==='right'?W-p-bw:b.align==='center'?(W-bw)/2:p;
+                    const inset=Math.round(17*s);
+                    if(b.style==='badge'){
+                        ctx.fillStyle=theme.card;ctx.fillRect(bx,y,bw,b.height);
+                        ctx.fillStyle=theme.accent;ctx.fillRect(bx,y,Math.max(3,Math.round(4*s)),b.height);
+                    }
+                    const x=bx+inset;ty=y+Math.round(10*s);
+                    ctx.textAlign='left';ctx.textBaseline='top';ctx.font=b.font;ctx.fillStyle=b.color;
+                    b.lines.forEach((line,i)=>ctx.fillText(line,x,ty+i*b.step));
+                    if(b.secondary){ctx.font=b.secondary.font;ctx.fillStyle=b.secondary.color;const sy=ty+b.lines.length*b.step+Math.round(3*s);b.secondary.lines.forEach((line,i)=>ctx.fillText(line,x,sy+i*b.secondary.step));}
+                    return y+b.height+gap;
                 }
                 ctx.font=b.font;ctx.fillStyle=b.color;ctx.textAlign=b.align;ctx.textBaseline='top';
                 const x=b.align==='right'?right:b.align==='center'?(left+right)/2:left;
@@ -6243,6 +6298,8 @@ if (!__MP_CHILD) {
                 <details class="gs-layout"><summary>Optional office branding</summary>
                 <div class="gs-placement"><label class="gs-check"><input type="checkbox" data-gs="brandEnabled"> Show office branding</label>
                 <label>Office / organization<input data-gs="brandText" maxlength="100" placeholder="e.g. NWS North Platte, NE"></label>
+                <label>Secondary branding line<input data-gs="brandSub" maxlength="100" placeholder="Optional tagline or office identifier"></label>
+                <label>Branding style<select data-gs="brandStyle"><option value="badge">Compact accent badge</option><option value="text">Minimal text</option></select></label>
                 <label>Brand position<select data-gs="brandPosition"><option value="top-left">Top left</option><option value="top-center">Top center</option><option value="top-right">Top right</option><option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option><option value="bottom-right" selected>Bottom right</option></select></label>
                 <p class="gs-note">Use an office name only when authorized. No official branding is applied by default.</p></div></details>
                 <label>Output size<select data-gs="format"><option value="fit" selected>Fit to map · 1600 px wide</option><option value="wide">Landscape · 1600 × 900</option><option value="hd">Full HD · 1920 × 1080</option><option value="square">Square · 1200 × 1200</option><option value="portrait">Portrait · 1080 × 1350</option><option value="map">Clean map only</option></select></label>
@@ -6256,7 +6313,7 @@ if (!__MP_CHILD) {
             const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
             const canvas=get("canvas"), status=get("status");
             let source=null,busy=false,valid=false,actionBusy=false,sequence=0;
-            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","brandEnabled","brandText","brandPosition"];
+            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","brandEnabled","brandText","brandSub","brandStyle","brandPosition"];
             const settings=()=>Object.fromEntries(keys.map(key=>[key,key==="brandEnabled"?get(key).checked:get(key).value]));
             const report=message=>{status.textContent=message;};
             const controls=()=>{
@@ -6264,7 +6321,7 @@ if (!__MP_CHILD) {
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
-                for(const key of keys.filter(k=>!["format","legendPosition","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandPosition"].includes(key)&&!get("brandEnabled").checked);
+                for(const key of keys.filter(k=>!["format","legendPosition","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition"].includes(key)&&!get("brandEnabled").checked);
                 for(const key of ["legendPosition","theme","timeMode"])get(key).disabled=actionBusy;
             };
             function render(){
@@ -28086,7 +28143,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
         const outH = Math.round(outW * srcH / srcW) + footerH;
         const out = document.createElement("canvas"); out.width = outW; out.height = outH;
         let ctx = out.getContext("2d", { alpha: false });
-        let studioLegend=null, legendX=0, legendY=0;
+        let studioLegend=null, legendSpec=null, legendX=0, legendY=0;
         ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, outW, outH);
         const mapH = outH - footerH;
         await spcoaDrawExportMapLayers(ctx, outW, mapH, 0);
@@ -28121,6 +28178,11 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             if(options.studio){
                 studioLegend=document.createElement("canvas");studioLegend.width=w+2;studioLegend.height=h+2;
                 legendX=x-1;legendY=y-1;
+                const ramp=spcoaExportLegendRamp;
+                if(ramp?.colors?.length){
+                    legendSpec={title:legendTitle?.textContent||'',colors:ramp.colors.slice(),bounds:Array.isArray(ramp.bounds)?ramp.bounds.slice():null,
+                        labels:Array.from(legendLabels?.querySelectorAll('.legend-label')||[]).map(el=>({pct:parseFloat(el.style.left)/100,text:(el.textContent||'').trim()})).filter(d=>Number.isFinite(d.pct)&&d.text)};
+                }
                 ctx=studioLegend.getContext("2d");ctx.translate(1-x,1-y);
             }
             const padX = Math.round(16*vScale);
@@ -28207,7 +28269,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             const date=currentAnalysisTime?new Date(currentAnalysisTime):null;
             const analysisIso=date&&Number.isFinite(date.getTime())?date.toISOString():null;
             const footerItems=footerLayout.rows.flatMap(r=>r.entries.map(({text,color})=>({text,color})));
-            return {png:out.toDataURL("image/png"),mapH,legendPng:studioLegend?.toDataURL("image/png")||null,legendX,legendY,
+            return {png:out.toDataURL("image/png"),mapH,legendPng:studioLegend?.toDataURL("image/png")||null,legendSpec,legendX,legendY,
                 analysisIso,footerItems,radarLegend:spcoaReadRadarPrefs().enabled&&spcoaReadRadarPrefs().mode==="mrms_polar"};
         }
         return out.toDataURL("image/png");
