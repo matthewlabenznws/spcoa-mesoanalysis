@@ -1,3 +1,4 @@
+/* V232: Graphics Studio, shareable PNG layouts, caption and clipboard export. */
 /* V219: synchronize radar playback slider with each displayed frame; retain V218 cache, speed and MRMS-only timestamps. */
 /* V189: 60-minute radar option; avoid blank transitions using frame staging and a rendered-frame handoff;
  * encode radar MP4s at a steady 15 fps while preserving the full map between radar times.
@@ -343,7 +344,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V231"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V232"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -5518,6 +5519,7 @@ if (!__MP_CHILD) {
         toolbar.addEventListener("click", event => {
             const button = event.target.closest("button");
             if (!button) return;
+            if (button.id === "spcoa-create-graphic") return; // Local Graphics Studio button; do not relay to the child.
             if (button.id === "save-png") { event.preventDefault(); event.stopImmediatePropagation(); saveCombinedPng(); return; }
             if (button.id === "save-gif") { event.preventDefault(); event.stopImmediatePropagation(); void saveCombinedGif(); return; }
             if (button.id === "save-video") { event.preventDefault(); event.stopImmediatePropagation(); void saveCombinedVideo(); return; }
@@ -5947,43 +5949,59 @@ if (!__MP_CHILD) {
             return out;
         }
 
+        // V232: use the actual PNG compositor as an immutable graphic snapshot.
+        // No additional raster sources, third-party services or backend changes.
+        async function captureCombinedPngCanvas({freezeTimeline = false} = {}) {
+            const count = visiblePanelCount();
+            const windows = Array.from({length:count}, (_, i) => panels[i]?.frame?.contentWindow);
+            const snapshots = [], captures = [];
+            const useShared = drawingScope?.value === "all";
+            const drawings = useShared ? cloneAnnotations(sharedAnnotations) : null;
+            try {
+                for (let i = 0; i < count; i++) {
+                    const w = windows[i];
+                    if (!w || typeof w.__mpCapturePanel !== "function") throw new Error(`Panel ${i+1} is not ready.`);
+                    if (freezeTimeline) {
+                        if (typeof w.__mpGifBegin !== "function" || typeof w.__mpGifFinish !== "function")
+                            throw new Error(`Panel ${i+1} is not ready for a snapshot.`);
+                        snapshots.push({w, state:w.__mpGifBegin()});
+                    }
+                }
+                for (let i = 0; i < count; i++) {
+                    const w = windows[i];
+                    let restore = null;
+                    try {
+                        if (useShared && typeof w.__mpGetAnnotations === "function" && typeof w.__mpSetAnnotations === "function") {
+                            restore = w.__mpGetAnnotations();
+                            w.__mpSetAnnotations(drawings);
+                        }
+                        captures.push(await w.__mpCapturePanel(1800));
+                    } catch (error) { throw new Error(`Panel ${i+1}: ${error?.message || error}`); }
+                    finally { if (restore !== null) w.__mpSetAnnotations(restore); }
+                }
+                const images = await Promise.all(captures.map(src => new Promise((resolve,reject) => {
+                    const img = new Image(); img.onload = () => resolve(img);
+                    img.onerror = () => reject(new Error("A captured panel could not be decoded.")); img.src = src;
+                })));
+                return composePngPanelLayout(images,count);
+            } finally {
+                const restored = await Promise.allSettled(snapshots.map(({w,state}) => w.__mpGifFinish(state)));
+                restored.forEach(result => {if(result.status === "rejected") console.warn("Graphics Studio timeline restore:",result.reason);});
+            }
+        }
+
         async function saveCombinedPng() {
+            if (hostGifExporting || savedLayoutApplying || savePng.disabled) return;
             const old = savePng.textContent;
             savePng.disabled = true;
             savePng.textContent = "Preparing…";
             try {
                 const count = visiblePanelCount();
-                const captures = [];
-                const restoreAnnotations = [];
-                for (let i = 0; i < count; i++) {
-                    const w = panels[i].frame.contentWindow;
-                    if (!w || typeof w.__mpCapturePanel !== "function") throw new Error(`Panel ${i + 1} is not ready.`);
-                    if (drawingScope.value === "all" && typeof w.__mpGetAnnotations === "function" && typeof w.__mpSetAnnotations === "function") {
-                        restoreAnnotations[i] = w.__mpGetAnnotations();
-                        w.__mpSetAnnotations(sharedAnnotations);
-                    }
-                    try { captures.push(await w.__mpCapturePanel(1800)); }
-                    catch (error) {
-                        throw new Error(`Panel ${i + 1}: ${error?.message || error}`);
-                    }
-                }
-                if (drawingScope.value === "all") {
-                    for (let i=0;i<count;i++) {
-                        const w=panels[i].frame.contentWindow;
-                        if (restoreAnnotations[i] && typeof w.__mpSetAnnotations === "function") w.__mpSetAnnotations(restoreAnnotations[i]);
-                    }
-                }
-                const images = await Promise.all(captures.map(src => new Promise((resolve, reject) => {
-                    const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src;
-                })));
-                const out = composePngPanelLayout(images, count);
+                const out = await captureCombinedPngCanvas();
                 console.info(`[SPCOA ${SPCOA_VIEWER_BUILD}] Saved PNG compositor: ${count} panel(s), ${out.width}x${out.height}px`);
-                const blob = await new Promise(resolve => out.toBlob(resolve, "image/png"));
-                if (!blob) throw new Error("PNG encoding failed.");
-                const url = URL.createObjectURL(blob), a = document.createElement("a");
+                const blob = await spcoaV232CanvasBlob(out);
                 const label = (document.getElementById("timeline-time-label")?.textContent || "analysis").replace(/[^0-9A-Za-z]+/g, "_");
-                a.href = url; a.download = `3km_Mesoscale_Analysis_${count}Panel_${label}.png`; document.body.appendChild(a); a.click(); a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                spcoaV232Download(blob, `3km_Mesoscale_Analysis_${count}Panel_${label}.png`);
             } catch (err) {
                 console.error("Combined PNG export failed:", err);
                 alert(`Combined PNG export failed: ${err.message || err}`);
@@ -5991,6 +6009,195 @@ if (!__MP_CHILD) {
                 savePng.disabled = false; savePng.textContent = old || "Save PNG";
             }
         }
+
+        function spcoaV232CanvasBlob(canvas) {
+            return new Promise((resolve,reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed.")),"image/png"));
+        }
+        function spcoaV232Download(blob, filename) {
+            const url=URL.createObjectURL(blob), a=document.createElement("a");
+            a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),60000);
+        }
+        const spcoaV232Formats = {wide:[1600,900],square:[1200,1200],portrait:[1080,1350],hd:[1920,1080]};
+        const spcoaV232Themes = {
+            navy:{bg:"#102433",ink:"#ffffff",muted:"#c5deef",accent:"#80c5f2",card:"#1d3a4e"},
+            light:{bg:"#f4f7fa",ink:"#172b3d",muted:"#40596b",accent:"#236b9a",card:"#e1ebf3"},
+            neutral:{bg:"#252a30",ink:"#ffffff",muted:"#d0d6dc",accent:"#b9c9da",card:"#3b444e"}
+        };
+        // Split long words too; never clip or silently truncate a headline.
+        function spcoaV232Wrap(ctx, text, maxWidth) {
+            const lines=[];
+            for (const paragraph of String(text).trim().split(/\n/)) {
+                let line="";
+                for (const word of paragraph.trim().split(/\s+/).filter(Boolean)) {
+                    if (line && ctx.measureText(line+" "+word).width>maxWidth) {lines.push(line);line="";}
+                    if (ctx.measureText(word).width>maxWidth) {
+                        let part="";
+                        for (const ch of word) {
+                            if(part && ctx.measureText(part+ch).width>maxWidth){lines.push(part);part="";}
+                            part+=ch;
+                        }
+                        line=part;
+                    } else line+=(line?" ":"")+word;
+                }
+                if(line)lines.push(line);
+            }
+            return lines;
+        }
+        function spcoaV232ComposeGraphic(source, output, settings) {
+            if (!source?.width || !source?.height) throw new Error("Capture a map first.");
+            if (settings.format === "map") {
+                output.width=source.width; output.height=source.height;
+                output.getContext("2d").drawImage(source,0,0); return;
+            }
+            const [W,H]=spcoaV232Formats[settings.format] || spcoaV232Formats.wide;
+            const theme=spcoaV232Themes[settings.theme] || spcoaV232Themes.navy;
+            output.width=W;output.height=H;
+            const ctx=output.getContext("2d",{alpha:false});
+            ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+            const s=Math.min(W/1200,H/900), p=Math.round(27*s), inner=W-2*p;
+            const font=(size,weight)=>`${weight} ${Math.round(size*s)}px Arial, sans-serif`;
+            const fitBlock=(value,size,weight,leading,maxLines,width=inner)=>{
+                if(!String(value).trim())return {lines:[],font:font(size,weight),step:0,height:0};
+                let lines,step;
+                while(true){ctx.font=font(size,weight);lines=spcoaV232Wrap(ctx,value,width);step=Math.ceil(size*s*leading);
+                    if(lines.length<=maxLines || size<=12)break;size--;}
+                return {lines,font:ctx.font,step,height:lines.length*step};
+            };
+            const title=fitBlock(settings.title||"",42,700,1.14,2);
+            const sub=fitBlock(settings.subtitle||"",23,400,1.22,2);
+            const takeaway=fitBlock(settings.takeaway||"",24,500,1.27,3,inner-2*p);
+            const drawBlock=(block,x,y,color)=>{ctx.fillStyle=color;ctx.font=block.font;ctx.textAlign="left";ctx.textBaseline="top";
+                block.lines.forEach((line,i)=>ctx.fillText(line,x,y+i*block.step));return y+block.height;};
+            ctx.fillStyle=theme.bg;ctx.fillRect(0,0,W,H);
+            ctx.fillStyle=theme.accent;ctx.fillRect(0,0,W,Math.max(4,Math.round(5*s)));
+            let y=p;
+            ctx.font=font(16,700);ctx.fillStyle=theme.accent;ctx.textBaseline="top";ctx.textAlign="left";
+            ctx.fillText("SPCOA  /  MESOSCALE ANALYSIS",p,y); y+=Math.round(26*s);
+            if(title.lines.length)y=drawBlock(title,p,y,theme.ink)+Math.round(7*s);
+            if(sub.lines.length)y=drawBlock(sub,p,y,theme.muted)+Math.round(7*s);
+            y+=Math.round(8*s);
+            const footerH=takeaway.lines.length ? takeaway.height+Math.round(57*s) : 0;
+            const available=H-y-p-footerH;
+            if(available<Math.round(H*.30))throw new Error("Too much text for this format. Shorten the text or choose a taller layout.");
+            const ratio=Math.min(inner/source.width,available/source.height);
+            const dw=Math.round(source.width*ratio),dh=Math.round(source.height*ratio);
+            const mx=Math.round((W-dw)/2),my=y+Math.round((available-dh)/2);
+            ctx.fillStyle=theme.card;ctx.fillRect(mx-1,my-1,dw+2,dh+2);
+            ctx.drawImage(source,mx,my,dw,dh); // Fit, never crop legends, valid times or attribution.
+            if(footerH){const fy=H-p-footerH+Math.round(10*s);
+                ctx.fillStyle=theme.card;ctx.fillRect(p,fy,inner,H-p-fy);
+                ctx.fillStyle=theme.accent;ctx.fillRect(p,fy,Math.max(3,Math.round(4*s)),H-p-fy);
+                ctx.font=font(15,700);ctx.textBaseline="top";ctx.textAlign="left";ctx.fillText("KEY TAKEAWAY",2*p,fy+Math.round(12*s));
+                drawBlock(takeaway,2*p,fy+Math.round(34*s),theme.ink);
+            }
+        }
+
+        function spcoaV232InstallGraphicsStudio() {
+            if(!savePng || document.getElementById("spcoa-create-graphic"))return;
+            const button=document.createElement("button");button.type="button";button.id="spcoa-create-graphic";
+            button.className=savePng.className;button.textContent="Create Graphic";
+            button.title="Create a shareable graphic from the current map(s)";
+            button.style.cssText="border-color:#91cff6;background:#285e85;color:white;font-weight:700;";
+            savePng.insertAdjacentElement("afterend",button);
+            const style=document.createElement("style");style.textContent=`
+                #spcoa-graphics-studio{box-sizing:border-box;width:min(1180px,96vw);max-width:96vw;max-height:92vh;padding:0;border:1px solid #79a9cb;border-radius:10px;background:#102433;color:#e7f3fb;box-shadow:0 14px 70px #0009;overflow:auto;font:14px/1.45 Arial,sans-serif;color-scheme:dark;}
+                #spcoa-graphics-studio::backdrop{background:rgba(4,13,22,.76);}
+                #spcoa-graphics-studio *{box-sizing:border-box;}
+                #spcoa-graphics-studio .gs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 20px;border-bottom:1px solid #3e6078;background:#19354a;}
+                #spcoa-graphics-studio .gs-head h2{font-size:21px;margin:0;color:#f2f8ff;}
+                #spcoa-graphics-studio .gs-head p{margin:3px 0 0;color:#b8d0e2;font-size:12px;}
+                #spcoa-graphics-studio .gs-body{display:grid;grid-template-columns: minmax(245px,300px) minmax(0,1fr);gap:16px;padding:16px;}
+                #spcoa-graphics-studio .gs-controls{display:flex;flex-direction:column;gap:12px;min-width:0;}
+                #spcoa-graphics-studio label{display:grid;gap:5px;color:#cbe3f4;font-weight:600;font-size:12px;}
+                #spcoa-graphics-studio input,#spcoa-graphics-studio textarea,#spcoa-graphics-studio select{display:block;width:100%;margin:0;padding:8px 9px;border:1px solid #51718a;border-radius:5px;background:#0b1b28;color:#f0f7fd;font:14px/1.4 Arial,sans-serif;}
+                #spcoa-graphics-studio textarea{resize:vertical;min-height:78px;}
+                #spcoa-graphics-studio button{cursor:pointer;border:1px solid #6286a0;background:#28465d;color:#f1f8ff;border-radius:5px;padding:8px 11px;font:600 13px Arial,sans-serif;}
+                #spcoa-graphics-studio button:disabled{opacity:.45;cursor:not-allowed;}
+                #spcoa-graphics-studio button.gs-primary{background:#216e9d;border-color:#8bc9ed;}
+                #spcoa-graphics-studio :focus-visible{outline:2px solid #9fddff;outline-offset:2px;}
+                #spcoa-graphics-studio .gs-note{color:#aec7d9;font-size:12px;line-height:1.45;margin:0;}
+                #spcoa-graphics-studio .gs-preview{display:flex;flex-direction:column;min-width:0;gap:10px;}
+                #spcoa-graphics-studio .gs-stage{min-height:240px;background:#07131d;border:1px solid #38566c;border-radius:6px;display:flex;align-items:center;justify-content:center;padding:8px;}
+                #spcoa-graphics-studio canvas{display:block;max-width:100%;max-height:63vh;width:auto;height:auto;object-fit:contain;}
+                #spcoa-graphics-studio canvas[hidden]{display:none;}
+                #spcoa-graphics-studio .gs-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+                #spcoa-graphics-studio .gs-status{min-height:34px;color:#c5ddeb;overflow-wrap:anywhere;font-size:12px;}
+                @media(max-width:730px){#spcoa-graphics-studio .gs-body{grid-template-columns:1fr;}#spcoa-graphics-studio canvas{max-height:52vh;}}
+            `;document.head.appendChild(style);
+            const dialog=document.createElement("dialog");dialog.id="spcoa-graphics-studio";
+            dialog.setAttribute("aria-labelledby","gs-heading");
+            dialog.innerHTML=`<div class="gs-head"><div><h2 id="gs-heading">Graphics Studio</h2><p>Turn your current SPCOA analysis into a shareable graphic.</p></div><button type="button" data-gs="close" aria-label="Close Graphics Studio">Close</button></div>
+                <div class="gs-body"><div class="gs-controls">
+                <label>Headline<input data-gs="title" maxlength="120" value="Mesoscale Analysis" placeholder="e.g. Snow developing across western Nebraska"></label>
+                <label>Subtitle<input data-gs="subtitle" maxlength="140" placeholder="Optional description of the analysis"></label>
+                <label>Key takeaway<textarea data-gs="takeaway" maxlength="300" placeholder="Optional: what should viewers know?"></textarea></label>
+                <label>Output size<select data-gs="format"><option value="wide">Landscape · 1600 × 900</option><option value="hd">Full HD · 1920 × 1080</option><option value="square">Square · 1200 × 1200</option><option value="portrait">Portrait · 1080 × 1350</option><option value="map">Original map export</option></select></label>
+                <label>Theme<select data-gs="theme"><option value="navy">Dark blue</option><option value="light">Light</option><option value="neutral">Neutral gray</option></select></label>
+                <p class="gs-note">The map, annotations, legends, valid times and data attribution are preserved. The preview is a still snapshot, not a live forecast. For multiple panels, landscape is usually most readable.</p>
+                <p class="gs-note">To change the map or drawings, close the studio, make your changes, then reopen. Verify your wording, valid times and data sources before posting.</p>
+                </div><div class="gs-preview"><div class="gs-stage"><canvas data-gs="canvas" aria-label="Graphic preview" hidden></canvas><span data-gs="placeholder">Preparing current map…</span></div>
+                <div class="gs-actions"><button type="button" data-gs="download" class="gs-primary" disabled>Download PNG</button><button type="button" data-gs="copy" disabled>Copy Image</button><button type="button" data-gs="caption" disabled>Copy Caption</button><button type="button" data-gs="refresh">Refresh Map</button></div>
+                <div class="gs-status" data-gs="status" role="status" aria-live="polite"></div></div></div>`;
+            document.body.appendChild(dialog);
+            const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
+            const canvas=get("canvas"), status=get("status");
+            let source=null,busy=false,valid=false,actionBusy=false,sequence=0;
+            const settings=()=>Object.fromEntries(["title","subtitle","takeaway","format","theme"].map(key=>[key,get(key).value]));
+            const report=message=>{status.textContent=message;};
+            const controls=()=>{
+                for(const key of ["download","copy","caption"])get(key).disabled=busy||actionBusy||!valid;
+                get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
+                button.disabled=busy;
+                get("format").disabled=actionBusy;
+                for(const key of ["title","subtitle","takeaway","theme"])get(key).disabled=actionBusy||get("format").value==="map";
+            };
+            function render(){
+                if(busy||!source)return;
+                valid=false;
+                try{spcoaV232ComposeGraphic(source,canvas,settings());canvas.hidden=false;get("placeholder").hidden=true;valid=true;
+                    report(`${canvas.width} × ${canvas.height} px · Ready to share. Snapshot only; check the map valid times.`);
+                }catch(error){canvas.hidden=true;get("placeholder").hidden=false;get("placeholder").textContent="Adjust the graphic settings.";report(error.message||String(error));}
+                controls();
+            }
+            async function capture(){
+                if(busy||actionBusy)return;
+                if(hostGifExporting||savedLayoutApplying||savePng.disabled||saveVideo?.disabled){report("Another export or layout change is in progress. Try Refresh Map again when it finishes.");return;}
+                busy=true;valid=false;source=null;canvas.hidden=true;get("placeholder").hidden=false;get("placeholder").textContent="Preparing current map…";
+                const id=++sequence, oldPng=savePng.disabled,oldVideo=saveVideo?.disabled;
+                savePng.disabled=true;if(saveVideo)saveVideo.disabled=true;
+                hostGifExporting=true;controls();report("Capturing the selected map panels and layers…");
+                try{
+                    const count=visiblePanelCount();await Promise.all(Array.from({length:count},(_,i)=>configuredPanel(i)));
+                    const result=await captureCombinedPngCanvas({freezeTimeline:true});
+                    if(id===sequence && dialog.open)source=result;
+                }catch(error){console.error("Graphics Studio capture failed:",error);get("placeholder").textContent="Map capture unavailable.";report(`${error.message||error} · Use Refresh Map to retry.`);}
+                finally{busy=false;hostGifExporting=false;savePng.disabled=oldPng;if(saveVideo)saveVideo.disabled=oldVideo;
+                    lastTimelineValue=null;syncHostFromActiveChild();controls();if(source&&dialog.open)render();}
+            }
+            function fileName(){const slug=(get("format").value==="map"?"":get("title").value).trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,75);return `${slug||"spcoa-analysis"}-${canvas.width}x${canvas.height}.png`;}
+            function copyCaption(){const s=settings();const caption=s.format==="map"?"SPCOA Mesoscale Analysis — see graphic for valid times and sources.":[s.title,s.subtitle,s.takeaway,"SPCOA Mesoscale Analysis — see graphic for valid times and sources."].map(v=>v.trim()).filter(Boolean).join("\n\n");return navigator.clipboard.writeText(caption);}
+            async function action(kind){
+                if(!valid||busy||actionBusy)return;actionBusy=true;controls();
+                try{
+                    if(kind==="download"){const blob=await spcoaV232CanvasBlob(canvas);spcoaV232Download(blob,fileName());report("PNG download started.");}
+                    else if(kind==="copy"){
+                        if(!navigator.clipboard?.write||typeof ClipboardItem!=="function")throw new Error("Image clipboard unavailable in this browser. Download PNG instead.");
+                        // Call write synchronously within the click, passing a promise for the PNG.
+                        await navigator.clipboard.write([new ClipboardItem({"image/png":spcoaV232CanvasBlob(canvas)})]);report("Image copied. Paste it into Slack or another application.");
+                    }else{if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable. Copy your caption from the text fields.");await copyCaption();report("Caption copied.");}
+                }catch(error){report(`${error.message||error} ${kind==="copy"?"Use Download PNG if copying is blocked.":""}`);}
+                finally{actionBusy=false;controls();}
+            }
+            for(const key of ["title","subtitle","takeaway","format","theme"])get(key).addEventListener("input",()=>{if(!actionBusy)render();});
+            for(const key of ["download","copy","caption"])get(key).addEventListener("click",()=>void action(key));
+            get("refresh").addEventListener("click",()=>void capture());
+            get("close").addEventListener("click",()=>{if(!busy&&!actionBusy)dialog.close();});
+            dialog.addEventListener("cancel",event=>{if(busy||actionBusy)event.preventDefault();});
+            dialog.addEventListener("close",()=>{sequence++;source=null;valid=false;canvas.width=1;canvas.height=1;canvas.hidden=true;get("placeholder").hidden=false;get("placeholder").textContent="Preparing current map…";controls();button.focus();});
+            button.addEventListener("click",()=>{if(dialog.open)return;if(hostGifExporting||savedLayoutApplying||savePng.disabled||saveVideo?.disabled){alert("Another export or layout change is in progress. Try again when it finishes.");return;}dialog.showModal();void capture();});
+        }
+        spcoaV232InstallGraphicsStudio();
 
         /* =====================================================================================
            V101 — HIGH-QUALITY, PNG-MATCHED MP4 / WEBM EXPORT
