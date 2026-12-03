@@ -1,3 +1,4 @@
+/* V267: preserve fixed numerical contours, fills and vectors in observation animations; isolate high-DPI capture from numerical redraws. */
 /* V266: clear Graphics Studio animation source labels; preserve V265 automatic selection and export behavior. */
 /* V265: choose the active observation timeline for Graphics Studio, with explicit high-quality MP4 settings and higher-resolution capture. */
 /* V264: match standalone radar playback and MP4 timing to satellite; preserve rendered-frame handoff. */
@@ -511,7 +512,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V266"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V267"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -6820,7 +6821,7 @@ if (!__MP_CHILD) {
             try{
                 await Promise.all(Array.from({length:count},(_,i)=>configuredPanel(i)));
                 const windows=Array.from({length:count},(_,i)=>panels[i].frame.contentWindow);
-                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V266. Hard refresh.');
+                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V267. Hard refresh.');
                 for(let i=0;i<count;i++){
                     const w=windows[i],lock={w,analysis:w.__mpGifBegin()};locks.push(lock);
                     if(drawingScope?.value==='all'&&w.__mpGetAnnotations&&w.__mpSetAnnotations){lock.drawings=w.__mpGetAnnotations();w.__mpSetAnnotations(sharedAnnotations);}
@@ -6862,7 +6863,7 @@ if (!__MP_CHILD) {
                         const modes=high?['constant','variable']:['variable'];
                         let codec=null,bitrateMode='variable';
                         for(const mode of modes){
-                            try{codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:fps,bitrateMode:mode,bitrate});}catch(e){console.warn('[SPCOA V266] encoder probe',e);}
+                            try{codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:fps,bitrateMode:mode,bitrate});}catch(e){console.warn('[SPCOA V267] encoder probe',e);}
                             if(codec){bitrateMode=mode;break;}
                         }
                         if(!codec)throw new Error('H.264 MP4 not supported at this size. Try Full HD or Standard quality in current Chrome or Edge.');
@@ -7132,7 +7133,7 @@ if (!__MP_CHILD) {
                 actionBusy=true;hostGifExporting=true;const oldPng=savePng.disabled,oldVideo=saveVideo?.disabled;
                 savePng.disabled=true;if(saveVideo)saveVideo.disabled=true;controls();
                 try{const message=await spcoaV259StudioVideo({...settings(),videoQuality:get('videoQuality').value},get('animation').value,get('videoSpeed').value,get('videoLoops').value,report);report(message);}
-                catch(e){console.error('[SPCOA V266] Studio video failed',e);report('Animated MP4 failed: '+(e.message||e));}
+                catch(e){console.error('[SPCOA V267] Studio video failed',e);report('Animated MP4 failed: '+(e.message||e));}
                 finally{hostGifExporting=false;actionBusy=false;savePng.disabled=oldPng;if(saveVideo)saveVideo.disabled=oldVideo;lastTimelineValue=null;syncHostFromActiveChild();controls();}
             });
             get("refresh").addEventListener("click",()=>void capture());
@@ -10058,6 +10059,12 @@ let scalarRenderGeneration = 0;
 let vectorRenderGeneration = 0;
 
 let contourRenderGeneration = 0;
+// Separate canvas overlays from the temporary WebGL export pixel ratio.
+let spcoaV267FramebufferCamera = null;
+let spcoaV267ObservationLayers = null;
+function spcoaV267InternalResize(){
+    return !!spcoaV267FramebufferCamera && matchesNumericalCamera(spcoaV267FramebufferCamera);
+}
 
 let cursorGeneration = 0;
 
@@ -26111,6 +26118,7 @@ map.on(
     "movestart",
 
     () => {
+        if(spcoaV267InternalResize())return;
         // Freeze the known-good numerical image before the camera changes.
         // This prevents an older asynchronous render from replacing the image
         // in the middle of an active drag/zoom (causing a short geographic jump).
@@ -26161,7 +26169,7 @@ map.on(
     "moveend",
 
     () => {
-        if (!startViewReadyForMovement || window.__spcoaApplyingSavedPanelState) return;
+        if (spcoaV267InternalResize() || !startViewReadyForMovement || window.__spcoaApplyingSavedPanelState) return;
         clearTimeout(
             moveEndTimer
         );
@@ -26278,6 +26286,7 @@ map.on(
     "resize",
 
     () => {
+        if(spcoaV267InternalResize())return;
 
         invalidateNumericalRenders();
 
@@ -26994,6 +27003,7 @@ window.addEventListener(
     "resize",
 
     () => {
+        if(spcoaV267InternalResize())return;
 
         invalidateNumericalRenders();
 
@@ -27767,6 +27777,8 @@ async function spcoaV265CaptureMapFramebuffer(outW,highResolution=false){
     if(!Number.isFinite(old)||!width)return spcoaCaptureLiveMapFramebufferForExport();
     const desired=Math.max(old,Math.min(2.5,outW/width));
     if(desired-old<.05)return spcoaCaptureLiveMapFramebufferForExport();
+    const previousGuard=spcoaV267FramebufferCamera;
+    spcoaV267FramebufferCamera=getNumericalCameraSnapshot();
     try{
         map.setPixelRatio(desired);
         if(spcoaGoesSelected())await spcoaGoesWaitForMapTiles(12000);
@@ -27776,7 +27788,10 @@ async function spcoaV265CaptureMapFramebuffer(outW,highResolution=false){
             else if(mode!=='mrms_polar')await spcoaRadarWaitForMapTiles(12000);
         }
         return await spcoaCaptureLiveMapFramebufferForExport();
-    }finally{map.setPixelRatio(old);map.triggerRepaint();}
+    }finally{
+        try{map.setPixelRatio(old);map.triggerRepaint();}
+        finally{spcoaV267FramebufferCamera=previousGuard;}
+    }
 }
 async function spcoaDrawExportMapBase(ctx, outW, mapH, mapY = 0, options = {}) {
     // V133: GOES is a MapLibre raster layer. The custom Mapbox-only tile
@@ -28069,8 +28084,57 @@ function spcoaV202DrawCursorSampleOnExport(ctx, outW, mapH, mapY = 0) {
     return true;
 }
 
+// An observation animation has one fixed SPCOA analysis and numerical style.
+// Copy its transparent layers independently, retaining the original compositing
+// order (fills below above-fill radar; contours and labels above it).
+function spcoaV267NumericalSignature(){
+    return JSON.stringify([currentRun,activeField,activeOverlays,spcoaV159StyleSignature(),
+        getActiveLayerDescriptions(),spcoaHasSatelliteUnderlay(),spcoaWindBarbScale]);
+}
+function spcoaV267CopyLayers(sources){
+    const copies=new Map();
+    try{
+        for(const source of sources){
+            if(!source||!source.width||!source.height)throw new Error('Numerical canvas not ready');
+            const c=document.createElement('canvas');c.width=source.width;c.height=source.height;
+            c.getContext('2d').drawImage(source,0,0);copies.set(source,c);
+        }
+        return copies;
+    }catch(e){for(const c of copies.values()){c.width=1;c.height=1;}throw e;}
+}
+function spcoaV267ReleaseObservationLayers(){
+    const snapshot=spcoaV267ObservationLayers;spcoaV267ObservationLayers=null;
+    if(snapshot)for(const c of snapshot.copies.values()){c.width=1;c.height=1;}
+}
+async function spcoaV267FreezeObservationLayers(){
+    spcoaV267ReleaseObservationLayers();
+    // Wait for a complete, current render rather than copying canvases midway
+    // through asynchronous contour tile downloads. Retry a superseded render.
+    for(let attempt=0;attempt<3;attempt++){
+        const camera=getNumericalCameraSnapshot(),signature=spcoaV267NumericalSignature();
+        clearTimeout(moveEndTimer);
+        resetNumericalCanvasTransforms();
+        const renders=[renderWeather(),renderVectors(),renderContours()];
+        const generations=[scalarRenderGeneration,vectorRenderGeneration,contourRenderGeneration];
+        await Promise.all(renders);
+        if(!matchesNumericalCamera(camera)||signature!==spcoaV267NumericalSignature()||
+            generations.some((g,i)=>g!==[scalarRenderGeneration,vectorRenderGeneration,contourRenderGeneration][i]))continue;
+        captureCanvasCamera(camera);
+        const copies=spcoaV267CopyLayers([weatherCanvas,contourCanvas,vectorCanvas,contourLabelCanvas]);
+        spcoaV267ObservationLayers={camera,signature,copies};
+        return;
+    }
+    throw new Error('The selected numerical overlays are still changing. Wait for the map to finish rendering and retry.');
+}
+function spcoaV267CheckObservationLayers(snapshot){
+    if(snapshot&&(!matchesNumericalCamera(snapshot.camera)||snapshot.signature!==spcoaV267NumericalSignature()))
+        throw new Error('The map view or SPCOA layers changed during the observation export. Retry with a fixed map view.');
+}
 async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0, options = {}) {
+    const frozen=options.studio?spcoaV267ObservationLayers:null;
+    spcoaV267CheckObservationLayers(frozen);
     await spcoaDrawExportMapBase(ctx, outW, mapH, mapY, options);
+    spcoaV267CheckObservationLayers(frozen);
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
     const layers = [
         weatherCanvas, ...(spcoaRadarTopReady ? [spcoaRadarAboveFillCanvas] : []),
@@ -28085,7 +28149,8 @@ async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0, options = {})
         if(layer===spcoaRadarAboveFillCanvas || layer===spcoaPolarCanvas){
             ctx.save();ctx.globalAlpha=spcoaReadRadarPrefs().opacity/100;
         }
-        ctx.drawImage(layer, 0, 0, layer.width, layer.height,
+        const source=frozen?.copies.get(layer)||layer;
+        ctx.drawImage(source, 0, 0, source.width, source.height,
             0, mapY, outW, mapH);
         if(layer===spcoaRadarAboveFillCanvas || layer===spcoaPolarCanvas)ctx.restore();
     }
@@ -28747,6 +28812,7 @@ window.__mpStudioAnimationBegin = async function(kind) {
             if(rad.frames.length<2)throw new Error('Radar needs at least two archived frames.');
             state.count=rad.frames.length;state.plan=rad.frames.slice();
         }
+        if(kind==='satellite'||kind==='radar')await spcoaV267FreezeObservationLayers();
         return state;
     }catch(e){await window.__mpStudioAnimationFinish(state);throw e;}
 };
@@ -28763,6 +28829,7 @@ window.__mpStudioAnimationSeek = async function(state,index){
     }
 };
 window.__mpStudioAnimationFinish = async function(state){
+    spcoaV267ReleaseObservationLayers();
     const sat=spcoaV251,rad=spcoaRadarPlayback,errors=[];
     try{
         if(!state.sat.active&&sat.active){spcoaV251Clear();await spcoaGoesRefresh(true);}
@@ -29364,9 +29431,11 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             await spcoaGoesRefresh(false);
             await spcoaV250WaitSatelliteMetadata();
         }
-        await spcoaEnsureExportFillReady();
+        if(!(options.studio&&spcoaV267ObservationLayers)){
+            await spcoaEnsureExportFillReady();
+            await spcoaRefreshVectorColorsForExport();
+        }
         renderAnnotations();
-        await spcoaRefreshVectorColorsForExport();
         if (hodoToggle?.checked) await hodoPendingPromise;
         requestHodographDraw();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
