@@ -1,3 +1,5 @@
+/* V266: clear Graphics Studio animation source labels; preserve V265 automatic selection and export behavior. */
+/* V265: choose the active observation timeline for Graphics Studio, with explicit high-quality MP4 settings and higher-resolution capture. */
 /* V264: match standalone radar playback and MP4 timing to satellite; preserve rendered-frame handoff. */
 /* V263: simplify displayed satellite timestamps without changing archive metadata or time matching. */
 /* V262: reuse the viewer’s existing NOAA/NWS logo asset in Graphics Studio, with optional custom logos. */
@@ -509,7 +511,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V264"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V266"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -6412,7 +6414,7 @@ if (!__MP_CHILD) {
             a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove();
             setTimeout(()=>URL.revokeObjectURL(url),60000);
         }
-        const spcoaV232Formats = {wide:[1600,900],square:[1200,1200],portrait:[1080,1350],hd:[1920,1080]};
+        const spcoaV232Formats = {wide:[1600,900],square:[1200,1200],portrait:[1080,1350],hd:[1920,1080],qhd:[2560,1440],fitHD:[2560,1440]};
         const spcoaV232Themes = {
             navy:{bg:"#102433",ink:"#ffffff",muted:"#c5deef",accent:"#80c5f2",card:"#1d3a4e"},
             light:{bg:"#f4f7fa",ink:"#172b3d",muted:"#40596b",accent:"#236b9a",card:"#e1ebf3"},
@@ -6577,7 +6579,7 @@ if (!__MP_CHILD) {
             }));
         }
         function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}, showRadarKey=true, radarMode='both', technical=false, radarPosition='beside') {
-            const count=source.panels.length, panelW=1920, gap=8;
+            const count=source.panels.length, panelW=Math.max(1920,...source.panels.map(p=>p.image.width)), gap=8;
             const cols=count===1?1:2, rows=count===4?2:1;
             const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,radarLegendSpec,footerItems,observationItems,analysisIso})=>{
                 const below=position==='below' && !!(legend||legendSpec);
@@ -6598,26 +6600,28 @@ if (!__MP_CHILD) {
                 const items=spcoaV241FooterItems(footerItems,observationItems,technical).map(i=>({...i,text:spcoaV238ObservationText(i.text,timeMode)}));
                 if(includePanelTimes)items.push({text:'Analysis valid: '+spcoaV235Time(analysisIso,timeMode),color:null});
                 const measure=document.createElement('canvas').getContext('2d');
-                measure.font='500 28px Arial, sans-serif';
+                const footerScale=image.width/1800;
+                const fp=n=>Math.round(n*footerScale);
+                measure.font=`500 ${fp(28)}px Arial, sans-serif`;
                 const rows=[];let row=[],used=0;
-                const max=image.width-48;
+                const max=image.width-fp(48);
                 for(const item of items){
-                    const indicator=item.color?36:0;
+                    const indicator=item.color?fp(36):0;
                     for(const [idx,line] of spcoaV232Wrap(measure,item.text,max-indicator).entries()){
-                        const color=idx===0?item.color:null, width=measure.measureText(line).width+(color?36:0);
-                        if(row.length&&used+28+width>max){rows.push({row,used});row=[];used=0;}
-                        used+=(row.length?28:0)+width;row.push({text:line,color,width});
+                        const color=idx===0?item.color:null, width=measure.measureText(line).width+(color?fp(36):0);
+                        if(row.length&&used+fp(28)+width>max){rows.push({row,used});row=[];used=0;}
+                        used+=(row.length?fp(28):0)+width;row.push({text:line,color,width});
                     }
                 }
                 if(row.length)rows.push({row,used});
-                const footerH=rows.length?rows.length*36+14:0;
+                const footerH=rows.length?rows.length*fp(36)+fp(14):0;
                 const c=document.createElement('canvas');c.width=image.width;c.height=mapH+rowH+footerH;
                 const ctx=c.getContext('2d',{alpha:false});ctx.fillStyle=theme.bg;ctx.fillRect(0,0,c.width,c.height);
                 ctx.drawImage(image,0,0,image.width,mapH,0,0,image.width,mapH);
-                ctx.font='500 28px Arial, sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
+                ctx.font=`500 ${fp(28)}px Arial, sans-serif`;ctx.textBaseline='middle';ctx.textAlign='left';
                 rows.forEach(({row,used},i)=>{
-                    let x=(c.width-used)/2;const y=mapH+rowH+7+i*36+18;
-                    row.forEach((item,j)=>{if(j)x+=28;if(item.color){ctx.fillStyle=item.color;ctx.fillRect(x,y-3,26,6);}ctx.fillStyle=theme.muted;ctx.fillText(item.text,x+(item.color?36:0),y);x+=item.width;});
+                    let x=(c.width-used)/2;const y=mapH+rowH+fp(7)+i*fp(36)+fp(18);
+                    row.forEach((item,j)=>{if(j)x+=fp(28);if(item.color){ctx.fillStyle=item.color;ctx.fillRect(x,y-fp(3),fp(26),fp(6));}ctx.fillStyle=theme.muted;ctx.fillText(item.text,x+(item.color?fp(36):0),y);x+=item.width;});
                 });
                 if(legend||redesigned){
                     const key=redesigned||legend;
@@ -6676,7 +6680,7 @@ if (!__MP_CHILD) {
             if(settings.format==='map'){
                 output.width=map.width;output.height=map.height;output.getContext('2d').drawImage(map,0,0);return;
             }
-            const fit=settings.format==='fit';
+            const fit=settings.format==='fit'||settings.format==='fitHD';
             let [W,H]=spcoaV232Formats[settings.format]||spcoaV232Formats.wide;
             output.width=W;output.height=H;
             const ctx=output.getContext('2d',{alpha:false});
@@ -6811,11 +6815,12 @@ if (!__MP_CHILD) {
             const count=visiblePanelCount(),active=Math.min(activePanel,count-1),locks=[];
             let output=null,finalized=false;
             const decode=src=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Studio capture decode failed'));img.src=src;});
-            const capture=async w=>{const c=await w.__mpCapturePanel(1800,{studio:true});if(!c||typeof c.png!=='string'||!Array.isArray(c.footerItems))throw new Error('Panel capture unavailable; refresh all panels.');return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};};
+            const captureWidth=count===1&&['qhd','fitHD'].includes(settings.format)?2560:1800;
+            const capture=async w=>{const c=await w.__mpCapturePanel(captureWidth,{studio:true,highResolution:settings.videoQuality!=='standard'});if(!c||typeof c.png!=='string'||!Array.isArray(c.footerItems))throw new Error('Panel capture unavailable; refresh all panels.');return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};};
             try{
                 await Promise.all(Array.from({length:count},(_,i)=>configuredPanel(i)));
                 const windows=Array.from({length:count},(_,i)=>panels[i].frame.contentWindow);
-                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V259. Hard refresh.');
+                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V266. Hard refresh.');
                 for(let i=0;i<count;i++){
                     const w=windows[i],lock={w,analysis:w.__mpGifBegin()};locks.push(lock);
                     if(drawingScope?.value==='all'&&w.__mpGetAnnotations&&w.__mpSetAnnotations){lock.drawings=w.__mpGetAnnotations();w.__mpSetAnnotations(sharedAnnotations);}
@@ -6852,11 +6857,18 @@ if (!__MP_CHILD) {
                     const w=frame.naturalWidth||frame.width,h=frame.naturalHeight||frame.height;
                     if(!output){
                         canvas.width=w+w%2;canvas.height=h+h%2;ctx=canvas.getContext('2d',{alpha:false});
-                        const quality=new media.Quality({bitrate:Math.max(8000000,Math.min(32000000,Math.round(12000000*canvas.width/1600)))});
-                        const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:fps,bitrateMode:'variable',quality});
-                        if(!codec)throw new Error('H.264 MP4 not supported at this size. Try Landscape in current Chrome or Edge.');
+                        const high=settings.videoQuality!=='standard';
+                        const bitrate=Math.round(Math.min(high?48000000:20000000,Math.max(high?16000000:8000000,(high?24000000:10000000)*canvas.width*canvas.height/(1920*1080))));
+                        const modes=high?['constant','variable']:['variable'];
+                        let codec=null,bitrateMode='variable';
+                        for(const mode of modes){
+                            try{codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:fps,bitrateMode:mode,bitrate});}catch(e){console.warn('[SPCOA V266] encoder probe',e);}
+                            if(codec){bitrateMode=mode;break;}
+                        }
+                        if(!codec)throw new Error('H.264 MP4 not supported at this size. Try Full HD or Standard quality in current Chrome or Edge.');
+                        report('Encoding '+(high?'high':'standard')+' quality MP4 · '+Math.round(bitrate/1e6)+' Mbps target');
                         output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});
-                        video=new media.CanvasSource(canvas,{codec,quality,bitrateMode:'variable',keyFrameInterval:1});output.addVideoTrack(video);await output.start();
+                        video=new media.CanvasSource(canvas,{codec,bitrate,bitrateMode,keyFrameInterval:1});output.addVideoTrack(video);await output.start();
                     }
                     if(w>canvas.width||h>canvas.height||canvas.width-w>1||canvas.height-h>1)throw new Error('Graphic dimensions changed between frames. Choose a fixed output size.');
                     ctx.fillStyle=(spcoaV232Themes[settings.theme]||spcoaV232Themes.navy).bg;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(frame,0,0);
@@ -6952,11 +6964,11 @@ if (!__MP_CHILD) {
                 <p class="gs-note" data-gs="brandLogoStatus">The existing site logos are used automatically. Custom logos remain optional.</p>
                 <label>Brand position<select data-gs="brandPosition"><option value="top-left">Top left</option><option value="top-center">Top center</option><option value="top-right">Top right</option><option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option><option value="bottom-right" selected>Bottom right</option></select></label>
                 <p class="gs-note">Header and footer span the graphic width. Website text is editable or can be left blank. Branding preferences and logos are saved in this browser when local storage is available. Use office names and logos only when authorized; branding is off by default.</p></div></details>
-                <label>Output size<select data-gs="format"><option value="fit" selected>Fit to map · 1600 px wide</option><option value="wide">Landscape · 1600 × 900</option><option value="hd">Full HD · 1920 × 1080</option><option value="square">Square · 1200 × 1200</option><option value="portrait">Portrait · 1080 × 1350</option><option value="map">Clean map only</option></select></label>
+                <label>Output size<select data-gs="format"><option value="fit" selected>Fit to map · 1600 px wide</option><option value="wide">Landscape · 1600 × 900</option><option value="hd">Full HD · 1920 × 1080</option><option value="qhd">Quad HD · 2560 × 1440</option><option value="fitHD">Fit to map · 2560 px wide</option><option value="square">Square · 1200 × 1200</option><option value="portrait">Portrait · 1080 × 1350</option><option value="map">Clean map only</option></select></label>
                 <label>Valid times<select data-gs="timeMode"><option value="local">Browser local time</option><option value="utc">UTC</option></select></label>
                 <label>Theme<select data-gs="theme"><option value="navy">Dark blue</option><option value="light">Light</option><option value="neutral">Neutral gray</option></select></label>
                 <details class="gs-layout" open><summary>Animated graphic (MP4)</summary><div class="gs-placement">
-                <label>Animation source<select data-gs="animation"><option value="model">SPCOA analysis timeline</option><option value="satellite">Satellite archive · active panel</option><option value="radar">Radar archive · active panel</option></select></label>
+                <label>Animation source<select data-gs="animation" aria-label="Animation source"><option value="satellite">Satellite Animation</option><option value="radar">Radar Animation</option><option value="model">SPCOA Animation</option></select></label><p class="gs-note" data-gs="animationHint">Choose the timeline to animate.</p><label>Video quality<select data-gs="videoQuality"><option value="high" selected>High · sharper graphics, larger file</option><option value="standard">Standard · smaller file</option></select></label>
                 <label>Video speed<select data-gs="videoSpeed"><option value="slow">Slow · 700 ms/frame</option><option value="normal" selected>Normal · 300 ms/frame</option><option value="fast">Fast · 100 ms/frame</option></select></label>
                 <label>Video loops<select data-gs="videoLoops"><option value="1">1×</option><option value="2">2×</option><option value="3" selected>3×</option><option value="5">5×</option></select></label>
                 <p class="gs-note">PNG preview remains a snapshot. Model animation synchronizes all visible panels. Radar/satellite animate the active panel only; other panels are snapshots. Other live overlays in the animated panel may update independently; use only the intended observation layer for a clean loop. At least two frames required.</p></div></details>
@@ -7045,7 +7057,7 @@ if (!__MP_CHILD) {
             const controls=()=>{
                 const missingSiteLogo=get('brandEnabled').checked&&['header','footer'].includes(get('brandStyle').value)&&get('format').value!=='map'&&get('brandLogoMode').value==='site'&&!siteLogo;
                 for(const key of ["download","copy","caption","video"])get(key).disabled=busy||actionBusy||!!logoLoading||!valid||(key!=='caption'&&missingSiteLogo);
-                for(const key of ["animation","videoSpeed","videoLoops"])get(key).disabled=busy||actionBusy;
+                for(const key of ["animation","videoSpeed","videoLoops","videoQuality"])get(key).disabled=busy||actionBusy;
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
@@ -7119,15 +7131,21 @@ if (!__MP_CHILD) {
                 if(!valid||busy||actionBusy||logoLoading||hostGifExporting||savedLayoutApplying)return;
                 actionBusy=true;hostGifExporting=true;const oldPng=savePng.disabled,oldVideo=saveVideo?.disabled;
                 savePng.disabled=true;if(saveVideo)saveVideo.disabled=true;controls();
-                try{const message=await spcoaV259StudioVideo(settings(),get('animation').value,get('videoSpeed').value,get('videoLoops').value,report);report(message);}
-                catch(e){console.error('[SPCOA V259] Studio video failed',e);report('Animated MP4 failed: '+(e.message||e));}
+                try{const message=await spcoaV259StudioVideo({...settings(),videoQuality:get('videoQuality').value},get('animation').value,get('videoSpeed').value,get('videoLoops').value,report);report(message);}
+                catch(e){console.error('[SPCOA V266] Studio video failed',e);report('Animated MP4 failed: '+(e.message||e));}
                 finally{hostGifExporting=false;actionBusy=false;savePng.disabled=oldPng;if(saveVideo)saveVideo.disabled=oldVideo;lastTimelineValue=null;syncHostFromActiveChild();controls();}
             });
             get("refresh").addEventListener("click",()=>void capture());
             get("close").addEventListener("click",()=>{if(!busy&&!actionBusy)dialog.close();});
             dialog.addEventListener("cancel",event=>{if(busy||actionBusy)event.preventDefault();});
             dialog.addEventListener("close",()=>{sequence++;source=null;updateLegendEditor(true);valid=false;canvas.width=1;canvas.height=1;canvas.hidden=true;get("placeholder").hidden=false;get("placeholder").textContent="Preparing current map…";controls();button.focus();});
-            button.addEventListener("click",()=>{if(dialog.open)return;if(hostGifExporting||savedLayoutApplying||savePng.disabled||saveVideo?.disabled){alert("Another export or layout change is in progress. Try again when it finishes.");return;}dialog.showModal();void capture();});
+            const updateAnimationHint=()=>{const k=get('animation').value;get('animationHint').textContent=k==='satellite'?'Satellite frames advance; SPCOA analysis stays at the selected hour. Other observation layers are not time-matched in this export.':k==='radar'?'Radar frames advance; SPCOA analysis stays at the selected hour. Other observation layers are not time-matched in this export.':'SPCOA analysis hours advance; satellite and radar are not animated by this source.';};
+            get('animation').addEventListener('change',updateAnimationHint);
+            button.addEventListener("click",()=>{if(dialog.open)return;if(hostGifExporting||savedLayoutApplying||savePng.disabled||saveVideo?.disabled){alert("Another export or layout change is in progress. Try again when it finishes.");return;}
+                const w=panels[activePanel]?.frame?.contentWindow;
+                const preferred=w?.__mpStudioPreferredAnimation?.();
+                get('animation').value=['satellite','radar','model'].includes(preferred)?preferred:'model';
+                updateAnimationHint();dialog.showModal();void capture();});
         }
         spcoaV232InstallGraphicsStudio();
 
@@ -12539,7 +12557,7 @@ async function spcoaV251Mp4(requestedLoops=3){
                 else{
                     a.status=`Satellite MP4: capturing ${i+1}/${total} · pass ${cycle+1}/${loopCount}`;
                     if(!await spcoaV251Show(i))throw new Error('Satellite frame '+(i+1)+' failed');
-                    check();src=await window.__mpCapturePanel(1440);check();
+                    check();src=await window.__mpCapturePanel(1920,{highResolution:true});check();
                     if(cycle===0&&cacheEnabled){
                         const bytes=typeof src==='string'?src.length*2:Infinity;
                         if(cacheBytes+bytes<=cacheLimit){cache.push(src);cacheBytes+=bytes;}
@@ -12547,7 +12565,7 @@ async function spcoaV251Mp4(requestedLoops=3){
                     }
                 }
                 const img=await loadImage(src);check();
-                if(!output){canvas.width=img.naturalWidth+img.naturalWidth%2;canvas.height=img.naturalHeight+img.naturalHeight%2;ctx=canvas.getContext('2d',{alpha:false});const quality=new media.Quality({bitrate:12000000});const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:20,bitrateMode:'variable',quality});if(!codec)throw new Error('H.264 MP4 unavailable; use current Chrome or Edge');output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});video=new media.CanvasSource(canvas,{codec,quality,bitrateMode:'variable',keyFrameInterval:.4});output.addVideoTrack(video);await output.start();}
+                if(!output){canvas.width=img.naturalWidth+img.naturalWidth%2;canvas.height=img.naturalHeight+img.naturalHeight%2;ctx=canvas.getContext('2d',{alpha:false});const bitrate=24000000;const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:20,bitrateMode:'variable',bitrate});if(!codec)throw new Error('H.264 MP4 unavailable; use current Chrome or Edge');output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});video=new media.CanvasSource(canvas,{codec,bitrate,bitrateMode:'variable',keyFrameInterval:.4});output.addVideoTrack(video);await output.start();}
                 ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);img.src='';
                 a.status=`Satellite MP4: encoding ${i+1}/${total} · pass ${cycle+1}/${loopCount}`;
                 // Offset the observation index by the complete previous passes.
@@ -27743,7 +27761,24 @@ async function spcoaCaptureLiveMapFramebufferForExport(){
     throw new Error(lastError+". PNG export was cancelled. Verify that the satellite imagery is visible on the map, then retry.");
 }
 
-async function spcoaDrawExportMapBase(ctx, outW, mapH, mapY = 0) {
+async function spcoaV265CaptureMapFramebuffer(outW,highResolution=false){
+    if(!highResolution||typeof map.getPixelRatio!=='function'||typeof map.setPixelRatio!=='function')return spcoaCaptureLiveMapFramebufferForExport();
+    const old=map.getPixelRatio(),width=map.getCanvas().clientWidth;
+    if(!Number.isFinite(old)||!width)return spcoaCaptureLiveMapFramebufferForExport();
+    const desired=Math.max(old,Math.min(2.5,outW/width));
+    if(desired-old<.05)return spcoaCaptureLiveMapFramebufferForExport();
+    try{
+        map.setPixelRatio(desired);
+        if(spcoaGoesSelected())await spcoaGoesWaitForMapTiles(12000);
+        if(spcoaRadarSelected()){
+            const mode=spcoaReadRadarPrefs().mode;
+            if(mode==='mrms')await spcoaMrmsWaitForMapTiles(12000);
+            else if(mode!=='mrms_polar')await spcoaRadarWaitForMapTiles(12000);
+        }
+        return await spcoaCaptureLiveMapFramebufferForExport();
+    }finally{map.setPixelRatio(old);map.triggerRepaint();}
+}
+async function spcoaDrawExportMapBase(ctx, outW, mapH, mapY = 0, options = {}) {
     // V133: GOES is a MapLibre raster layer. The custom Mapbox-only tile
     // compositor cannot see it. Capture the real map framebuffer instead.
     if (spcoaGoesSelected() || spcoaRadarSelected()) {
@@ -27835,7 +27870,8 @@ async function spcoaDrawExportMapBase(ctx, outW, mapH, mapY = 0) {
         // after the compositor has already moved on to a later asynchronous step.
         // A fully white raster is not valid when GOES or the satellite basemap
         // was selected: fail clearly instead of saving a blank map with a footer.
-        const frame=await spcoaCaptureLiveMapFramebufferForExport();
+        const frame=await spcoaV265CaptureMapFramebuffer(outW,options.highResolution===true);
+        ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
         ctx.drawImage(frame,0,0,frame.width,frame.height,0,mapY,outW,mapH);
         return;
     }
@@ -28033,8 +28069,9 @@ function spcoaV202DrawCursorSampleOnExport(ctx, outW, mapH, mapY = 0) {
     return true;
 }
 
-async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0) {
-    await spcoaDrawExportMapBase(ctx, outW, mapH, mapY);
+async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0, options = {}) {
+    await spcoaDrawExportMapBase(ctx, outW, mapH, mapY, options);
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
     const layers = [
         weatherCanvas, ...(spcoaRadarTopReady ? [spcoaRadarAboveFillCanvas] : []),
         ...(spcoaPolarSourceReady() && spcoaPolarCanvas ? [spcoaPolarCanvas] : []),
@@ -28669,6 +28706,22 @@ window.__mpGifSetRun = async function(item) {
     // Let the browser submit canvas/map rendering before compositing a frame.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return true;
+};
+// V265: prefer the actual playing/selected observation timeline over model by default.
+function spcoaV265PreferredAnimation(sat,rad,modelPlaying){
+    if(sat.playing)return 'satellite';
+    if(rad.playing)return 'radar';
+    if(sat.active)return 'satellite';
+    if(rad.active)return 'radar';
+    if(modelPlaying)return 'model';
+    if(sat.available)return 'satellite';
+    if(rad.available)return 'radar';
+    return 'model';
+}
+window.__mpStudioPreferredAnimation=()=>{
+    const sat=spcoaV251,rad=spcoaRadarPlayback,p=spcoaReadRadarPrefs();
+    return spcoaV265PreferredAnimation({playing:sat.playing,active:sat.active,available:spcoaV251CanPlay(SPCOA_GOES_LAYER_CONFIG[spcoaReadGoesPrefs().product])},
+        {playing:rad.playing,active:rad.active,available:p.enabled&&p.mode!=='mrms'},timelineState.playing);
 };
 // V259: lock observation playback for a Studio export; retain the exact frame plan.
 window.__mpStudioAnimationBegin = async function(kind) {
@@ -29336,7 +29389,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
         let studioLegend=null, legendSpec=null, legendX=0, legendY=0;
         ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, outW, outH);
         const mapH = outH - footerH;
-        await spcoaDrawExportMapLayers(ctx, outW, mapH, 0);
+        await spcoaDrawExportMapLayers(ctx, outW, mapH, 0, options);
 
         if (legend && legend.style.display !== "none") {
             /*
