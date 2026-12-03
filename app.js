@@ -1,3 +1,7 @@
+/* V276: higher-resolution radar MP4 capture, adaptive bitrate and encoder fallback; improve high-quality Studio and model video capture. */
+/* V275: path-local contour gaps sized to adaptive labels; no erasing adjacent contours. */
+/* V274: adaptive one-label-per-visible-contour placement; size follows actual stroke width. */
+/* V272: bounded multi-frame matched playback pipeline; predecoded MRMS look-ahead. */
 /* V271: time-matched radar + satellite Graphics Studio MP4s; preserve fixed overlays, branding and legends. */
 /* V270: two-hour matched radar/satellite playback with bounded next-frame lookahead. */
 /* V269: simplify public MRMS legend note; retain numerical cutoff disclosure in technical modes. */
@@ -516,7 +520,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V271"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V276"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1959,17 +1963,46 @@ function spcoaObsSatelliteValid(config){
     return spcoaObsCached('sat:'+config.provider+':'+(config.layer||config.service),
         ()=>spcoaObsFetchSatelliteTime(config));
 }
+// V273: Prefer actually listed, timestamped N0Q archive images over a
+// WMS time extent. Neither source establishes the exact live tile time.
+function spcoaV273MosaicArchiveTime(text,now=Date.now()){
+    let latest=null;
+    for(const match of String(text||'').matchAll(/\bn0q_(\d{8})_?(\d{4})\.png\b/gi)){
+        const day=match[1],clock=match[2];
+        const iso=day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8)+'T'+clock.slice(0,2)+':'+clock.slice(2)+':00Z';
+        const ms=Date.parse(iso);
+        if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,19)!==iso.slice(0,19)||Number(clock.slice(2))%5!==0||ms>now||now-ms>3600000)continue;
+        if(latest===null||ms>latest)latest=ms;
+    }
+    return latest===null?null:new Date(latest);
+}
 function spcoaObsRadarMosaicValid(){
-    // The IEM historical N0Q WMS-T publishes a time extent. It is an indicator
-    // of the latest archive mosaic, not a timestamp asserted from live WMS pixels.
-    const url='https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1';
-    return spcoaObsCached('radar:iem-n0q-archive',async()=>{
-        const xml=await spcoaObsFetchText(url);
-        const doc=new DOMParser().parseFromString(xml,'application/xml');
-        const names=Array.from(doc.getElementsByTagName('*'))
-            .filter(el=>el.localName==='Name').map(el=>el.textContent.trim());
-        const layerName=names.find(x=>/nexrad-n0q-wmst|n0q.*wmst/i.test(x));
-        return layerName?spcoaObsWmsLatestTime(xml,layerName):null;
+    return spcoaObsCached('radar:iem-n0q-v273',async()=>{
+        const now=Date.now();
+        const days=[new Date(now)];
+        if(days[0].getUTCHours()===0)days.push(new Date(now-86400000));
+        const urls=days.map(d=>'https://mesonet.agron.iastate.edu/archive/data/'+d.toISOString().slice(0,10).replace(/-/g,'/')+'/GIS/uscomp/');
+        const archiveJobs=urls.map(async url=>spcoaV273MosaicArchiveTime(await spcoaV250FetchText(url,6500),now));
+        const wmsJob=(async()=>{
+            const url='https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1';
+            const xml=await spcoaV250FetchText(url,6500);
+            const doc=new DOMParser().parseFromString(xml,'application/xml');
+            const names=Array.from(doc.getElementsByTagName('*')).filter(el=>el.localName==='Name').map(el=>el.textContent.trim());
+            const name=names.find(x=>/nexrad-n0q-wmst|n0q.*wmst/i.test(x));
+            const t=name?spcoaObsRecent(spcoaObsWmsLatestTime(xml,name),1):null;
+            return t&&t.getTime()<=now?t:null;
+        })();
+        const results=await Promise.allSettled([...archiveJobs,wmsJob]);
+        const times=results.slice(0,-1).filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value).sort((a,b)=>b-a);
+        if(times.length)return times[0];
+        const wms=results.at(-1);if(wms.status==='fulfilled'&&wms.value)return wms.value;
+        // Documented IEM current loop page also links exact N0Q archive files.
+        // Use it only if neither primary source returned a recent timestamp.
+        try{
+            const html=await spcoaV250FetchText('https://mesonet.agron.iastate.edu/current/mcview.phtml?frames=5&java=script&mode=realtime&prod=comprad',5000);
+            const t=spcoaV273MosaicArchiveTime(html,Date.now());if(t)return t;
+        }catch(e){console.debug('[SPCOA V273] Mosaic listing fallback unavailable',e.message);}
+        return null;
     });
 }
 const SPCOA_GOES_DEFAULTS = Object.freeze({product:"off",opacity:75,timeMode:"latest"});
@@ -2454,7 +2487,7 @@ function spcoaRadarCompressedCache(maxBytes,maxEntries){
         stats(){return {entries:items.size,bytes,maxBytes,maxEntries};}
     };
 }
-const spcoaRadarColoredPngBytes=spcoaRadarCompressedCache(24*1024*1024,384);
+const spcoaRadarColoredPngBytes=spcoaRadarCompressedCache(48*1024*1024,768);
 const spcoaRadarN0bPngBytes=spcoaRadarCompressedCache(24*1024*1024,384);
 const spcoaRadarMrmsArchiveBlobs=spcoaRadarCompressedCache(64*1024*1024,32);
 async function spcoaRadarRecolorTileRequest(tileUrl,signal){
@@ -6576,7 +6609,7 @@ if (!__MP_CHILD) {
             const all=(footerItems||[]).filter(i=>i.text&&!/^SPCOA Analysis Valid:/i.test(i.text));
             if(technical)return all;
             // Compatibility with earlier cached/stub captures if needed.
-            const observations=Array.isArray(observationItems)?observationItems:all.filter(i=>/\b(?:reflectivity|radar valid|MRMS|satellite (?:valid|latest reported)|NEXRAD)\b/i.test(i.text));
+            const observations=Array.isArray(observationItems)?observationItems:all.filter(i=>/\b(?:reflectivity|national mosaic|radar valid|MRMS|satellite (?:valid|latest(?: reported)?)|NEXRAD)\b/i.test(i.text));
             return observations.map(i=>({...i,text:String(i.text)
                 .replace(/^0\.5° Base Reflectivity(?: \(([^)]+)\))? Valid:\s*/i,(_,site)=>'Radar valid'+(site?' ('+site+')':'')+': ')
                 .replace(/^CONUS Base Reflectivity Valid:\s*/i,'Radar valid: ')
@@ -6901,12 +6934,12 @@ if (!__MP_CHILD) {
             const count=visiblePanelCount(),active=Math.min(activePanel,count-1),locks=[];
             let output=null,finalized=false;
             const decode=src=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Studio capture decode failed'));img.src=src;});
-            const captureWidth=count===1&&['qhd','fitHD'].includes(settings.format)?2560:1800;
+            const captureWidth=count===1&&(settings.videoQuality!=='standard'||['qhd','fitHD'].includes(settings.format))?2560:1800;
             const capture=async w=>{const c=await w.__mpCapturePanel(captureWidth,{studio:true,highResolution:settings.videoQuality!=='standard'});if(!c||typeof c.png!=='string'||!Array.isArray(c.footerItems))throw new Error('Panel capture unavailable; refresh all panels.');return {...c,image:await decode(c.png),legend:c.legendPng?await decode(c.legendPng):null};};
             try{
                 await Promise.all(Array.from({length:count},(_,i)=>configuredPanel(i)));
                 const windows=Array.from({length:count},(_,i)=>panels[i].frame.contentWindow);
-                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V271. Hard refresh.');
+                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V272. Hard refresh.');
                 for(let i=0;i<count;i++){
                     const w=windows[i],lock={w,analysis:w.__mpGifBegin()};locks.push(lock);
                     if(drawingScope?.value==='all'&&w.__mpGetAnnotations&&w.__mpSetAnnotations){lock.drawings=w.__mpGetAnnotations();w.__mpSetAnnotations(sharedAnnotations);}
@@ -6944,7 +6977,7 @@ if (!__MP_CHILD) {
                     if(!output){
                         canvas.width=w+w%2;canvas.height=h+h%2;ctx=canvas.getContext('2d',{alpha:false});
                         const high=settings.videoQuality!=='standard';
-                        const bitrate=Math.round(Math.min(high?48000000:20000000,Math.max(high?16000000:8000000,(high?24000000:10000000)*canvas.width*canvas.height/(1920*1080))));
+                        const bitrate=Math.round(Math.min(high?72000000:20000000,Math.max(high?24000000:8000000,(high?40000000:10000000)*canvas.width*canvas.height/(1920*1080))));
                         const modes=high?['constant','variable']:['variable'];
                         let codec=null,bitrateMode='variable';
                         for(const mode of modes){
@@ -7374,7 +7407,7 @@ if (!__MP_CHILD) {
             // child function and leaves options.video unset.  Do not use the
             // video-only large legend: it creates visibly different frames.
             const captureW = Math.round(panelW * SPCOA_PNG_CAPTURE_WIDTH / SPCOA_PNG_PANEL_WIDTH);
-            const captures = await Promise.all(windows.map(w => w.__mpCapturePanel(captureW)));
+            const captures = await Promise.all(windows.map(w => w.__mpCapturePanel(captureW,{highResolution:true})));
             return Promise.all(captures.map(src => new Promise((resolve, reject) => {
                 const img = new Image();
                 img.onload = () => resolve(img);
@@ -12314,8 +12347,7 @@ function spcoaV250SatelliteStamp(config,time,checked){
     if(!time)return "Satellite valid: "+(checked?"time unavailable":"checking provider...");
     // Live feeds may update between the image and metadata requests. For NOAA
     // the companion time is specifically NOT the cached tile's verified time.
-    return (config?.provider==='nesdis'?"Satellite latest reported: ":"Satellite valid: ")+
-        spcoaObsFormat(time)+(config?.provider==='nesdis'?" (tile time unverified)":"");
+    return (config?.provider==='nesdis'?"Satellite latest: ":"Satellite valid: ")+spcoaObsFormat(time);
 }
 function spcoaGoesValidText(){
     return spcoaV250SatelliteStamp(SPCOA_GOES_LAYER_CONFIG[spcoaGoesValidProduct],spcoaGoesValidTime,spcoaGoesValidChecked);
@@ -12402,7 +12434,7 @@ function spcoaV251Pause(){spcoaV251.playing=false;clearTimeout(spcoaV251.timer);
 function spcoaV251Clear(){const a=spcoaV251;spcoaV270Reset();spcoaV251Pause();a.token++;a.active=false;a.frames=[];a.index=0;a.time=null;a.product='';a.status='';a.busy=false;a.loading=null;a.displayedAt=0;a.pendingId=null;a.archiveChecked=0;a.archivePending=null;a.archiveNext=null;const ids=new Set(['spcoa-goes-observations','spcoa-goes-observations-buffer',SPCOA_GOES_SOURCE_ID,...Array.from(a.cache.values(),entry=>entry.id)]);for(const entry of a.cache.values()){entry.controller?.abort();if(entry.objectUrl){URL.revokeObjectURL(entry.objectUrl);entry.objectUrl=null;}}a.cache.clear();for(const id of ids){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}SPCOA_GOES_SOURCE_ID='spcoa-goes-observations';spcoaGoesActiveKey=null;spcoaGoesActiveMode=null;spcoaGoesValidProduct='';spcoaGoesValidTime=null;spcoaGoesValidChecked=false;spcoaGoesMetadataPending=null;spcoaGoesActiveLabel='';spcoaGoesTilesReady=false;++spcoaGoesGeneration;}
 // V270: one satellite-led matched timeline, separate from independent playback.
 const spcoaV260={syncRadar:false};
-const spcoaV270={plan:[],index:-1,busy:false,checked:0,product:'',mode:'',site:null,epoch:0,warm:null,displayedAt:0};
+const spcoaV270={plan:[],index:-1,busy:false,checked:0,product:'',mode:'',site:null,epoch:0,warm:new Map(),refreshPending:null,refreshNext:null,displayedAt:0};
 const SPCOA_V270_MATCH_MS=3*60000,SPCOA_V270_REFRESH_MS=120000;
 const spcoaV270N0bBytes=spcoaRadarCompressedCache(32*1024*1024,24);
 const spcoaV270Time=t=>t instanceof Date?t.getTime():Date.parse(t||'');
@@ -12425,11 +12457,23 @@ function spcoaV270PairPlan(satellite,radar,mode){
     }
     return out.slice(-24);
 }
-function spcoaV270CancelWarm(){const w=spcoaV270.warm;if(w){w.ctrl.abort();spcoaV270.warm=null;}}
-function spcoaV270Reset(){spcoaV270CancelWarm();const q=spcoaV270;q.epoch++;q.plan=[];q.index=-1;q.checked=0;q.product='';q.mode='';q.site=null;q.displayedAt=0;}
+// V272: bound speculative work and decoded image memory. Ownership of a
+// prefetched bitmap transfers to the normal MRMS renderer on consumption.
+const SPCOA_V272_LOOKAHEAD=3,SPCOA_V272_BITMAP_BYTES=64*1024*1024;
+let spcoaV272ReservedBytes=0;
+function spcoaV272DropWarm(id){
+    const entries=spcoaV270.warm,w=entries.get(id);if(!w)return;
+    entries.delete(id);w.ctrl.abort();w.bitmap?.close?.();w.bitmap=null;
+}
+function spcoaV270CancelWarm(){for(const id of [...spcoaV270.warm.keys()])spcoaV272DropWarm(id);}
+function spcoaV272TakeBitmap(path){
+    for(const w of spcoaV270.warm.values())if(w.path===path&&w.bitmap){const bitmap=w.bitmap;w.bitmap=null;return bitmap;}
+    return null;
+}
+function spcoaV270Reset(){spcoaV270CancelWarm();const q=spcoaV270;q.epoch++;q.plan=[];q.index=-1;q.checked=0;q.product='';q.mode='';q.site=null;q.refreshPending=null;q.refreshNext=null;q.displayedAt=0;}
 function spcoaV270Disable(){spcoaV260.syncRadar=false;spcoaV270Reset();spcoaV251Pause();}
 function spcoaV270RadarIndex(pair){const a=spcoaRadarPlayback;return a.frames.findIndex(f=>f===pair.radar||spcoaRadarPlaybackObservationId(f)===pair.radarId);}
-async function spcoaV270Prepare(force=false){
+async function spcoaV270Prepare(force=false,listings=null){
     const q=spcoaV270,s=spcoaV251,r=spcoaRadarPlayback,p=spcoaReadRadarPrefs(),product=spcoaReadGoesPrefs().product;
     if(!p.enabled||p.mode==='mrms')throw new Error('Enable a radar product with timestamped archive playback.');
     if(!spcoaV251CanPlay(SPCOA_GOES_LAYER_CONFIG[product]))throw new Error('Select a satellite product with archive playback.');
@@ -12447,7 +12491,7 @@ async function spcoaV270Prepare(force=false){
     }else if(force){
         // Refresh both listings only at a loop boundary. Keep the current
         // displayed frame and old timeline if a listing is unavailable.
-        const [sf,rd]=await Promise.all([spcoaV251Archive(SPCOA_GOES_LAYER_CONFIG[product]),spcoaRadarPlaybackDiscoverHistory(p.mode,120,p)]);
+        const [sf,rd]=listings||await Promise.all([spcoaV251Archive(SPCOA_GOES_LAYER_CONFIG[product]),spcoaRadarPlaybackDiscoverHistory(p.mode,120,p)]);
         check();
         if(rd.relative||rd.site!==r.site)throw new Error('Radar archive or station changed; restart matched playback.');
         const next=spcoaV270PairPlan(sf,rd.frames,p.mode);
@@ -12477,14 +12521,32 @@ async function spcoaV270FetchN0b(frame,signal){
 }
 function spcoaV270Warm(pair){
     const q=spcoaV270,r=spcoaRadarPlayback,s=spcoaV251;
-    if(!pair||document.hidden||map.isMoving?.())return;
+    if(!pair||document.hidden||map.isMoving?.())return null;
     const i=s.frames.findIndex(f=>f.time===pair.sat),c=SPCOA_GOES_LAYER_CONFIG[s.product];
     if(i>=0&&c)spcoaV254Frame(i,c);
-    const id=pair.radarId;if(q.warm?.id===id)return;
-    spcoaV270CancelWarm();const ctrl=new AbortController(),entry={id,ctrl,promise:null};q.warm=entry;
+    const id=pair.radarId;if(q.warm.has(id))return q.warm.get(id);
+    if(q.warm.size>=SPCOA_V272_LOOKAHEAD)return null;
+    const ctrl=new AbortController(),entry={id,ctrl,promise:null,bitmap:null,path:null};q.warm.set(id,entry);
     const timer=setTimeout(()=>ctrl.abort(),12000);
     entry.promise=(async()=>{
-        if(r.mode==='mrms_polar'){const path=pair.radar.polar.image_path;const blob=await spcoaPolarArchiveBlob(path,ctrl.signal);if(!ctrl.signal.aborted)spcoaRadarMrmsArchiveBlobs.set(path,blob);}
+        if(r.mode==='mrms_polar'){
+            const m=pair.radar.polar,path=m.image_path;entry.path=path;
+            const blob=await spcoaPolarArchiveBlob(path,ctrl.signal);
+            if(ctrl.signal.aborted)return;
+            spcoaRadarMrmsArchiveBlobs.set(path,blob);
+            // Reserve the expected decoded byte size before decoding. This
+            // also counts other in-flight decodes, not just finished images.
+            const bytes=Number(m.width)*Number(m.height)*4;
+            const used=spcoaV272ReservedBytes+[...q.warm.values()].reduce((n,w)=>n+(w.bitmap?w.bitmap.width*w.bitmap.height*4:0),0);
+            if(!Number.isFinite(bytes)||bytes<=0||used+bytes>SPCOA_V272_BITMAP_BYTES)return;
+            spcoaV272ReservedBytes+=bytes;let bitmap;
+            try{
+                bitmap=await createImageBitmap(blob);
+                if(!ctrl.signal.aborted&&q.warm.get(id)===entry&&bitmap.width===Number(m.width)&&bitmap.height===Number(m.height)){
+                    entry.bitmap=bitmap;bitmap=null;
+                }
+            }finally{spcoaV272ReservedBytes-=bytes;bitmap?.close?.();}
+        }
         else if(r.mode==='auto')await spcoaV270FetchN0b(pair.radar,ctrl.signal);
         else if(r.mode==='mosaic'&&!r.relative){
             // Warm a bounded set of visible tiles at the same source zoom used
@@ -12496,12 +12558,21 @@ function spcoaV270Warm(pair){
             const tiles=[];if((x1-x0+1)*(y1-y0+1)>32)return;
             for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)tiles.push([((x%n)+n)%n,y]);
             const stamp=spcoaRadarPlaybackStamp(pair.radar.time);let next=0;
-            await Promise.all(Array.from({length:Math.min(4,tiles.length)},async()=>{while(next<tiles.length&&!ctrl.signal.aborted){const [x,y]=tiles[next++];
+            await Promise.all(Array.from({length:Math.min(2,tiles.length)},async()=>{while(next<tiles.length&&!ctrl.signal.aborted){const [x,y]=tiles[next++];
                 if(spcoaRadarPaletteEnabled)await spcoaRadarRecolorTileRequest(`${SPCOA_RADAR_PALETTE_PROTOCOL}://tile/${z}/${x}/${y}/t${stamp}`,ctrl.signal);
                 else {const res=await fetch(spcoaRadarArchiveWmsTileCoordinates(z,x,y,stamp),{mode:'cors',cache:'force-cache',signal:ctrl.signal});if(res.ok)await res.arrayBuffer();}
             }}));
         }
-    })().catch(e=>{if(!ctrl.signal.aborted)console.debug('[SPCOA V270] radar lookahead deferred',e.message);}).finally(()=>clearTimeout(timer));
+    })().catch(e=>{if(!ctrl.signal.aborted)console.debug('[SPCOA V272] radar lookahead deferred',e.message);}).finally(()=>clearTimeout(timer));
+    return entry;
+}
+function spcoaV272WarmWindow(plan,index){
+    if(!plan.length||document.hidden||map.isMoving?.())return;
+    const limit=spcoaRadarPlayback.mode==='mosaic'?2:SPCOA_V272_LOOKAHEAD;
+    const next=Array.from({length:Math.min(limit,plan.length)},(_,k)=>plan[(index+k+plan.length)%plan.length]);
+    const wanted=new Set(next.map(p=>p.radarId));
+    for(const id of [...spcoaV270.warm.keys()])if(!wanted.has(id))spcoaV272DropWarm(id);
+    for(const pair of next)spcoaV270Warm(pair);
 }
 // Render both sources concurrently; only commit a matched index once both
 // completed. Restore the preceding pair if either transition fails.
@@ -12511,7 +12582,12 @@ async function spcoaV270Seek(pair,{rollback=true,warm=true}={}){
     const epoch=q.epoch,si=s.frames.findIndex(f=>f.time===pair.sat),ri=spcoaV270RadarIndex(pair);
     if(si<0||ri<0||!spcoaReadRadarPrefs().enabled||r.mode!==spcoaReadRadarPrefs().mode)throw new Error('Matched observation is no longer available');
     const prevSat=s.time,prevRadar=r.frames[r.index],prevRendered=r.displayedAt;
-    if(warm){spcoaV270Warm(pair);if(q.warm?.id===pair.radarId)await q.warm.promise;}
+    if(warm){
+        // Warm the current satellite in parallel with radar. Avoid waiting
+        // for speculative radar work in a different frame before this one.
+        const w=spcoaV270Warm(pair);
+        if(w)await w.promise;
+    }
     if(epoch!==q.epoch)throw new Error('Matched playback cancelled');
     const results=await Promise.allSettled([spcoaV251Show(si),spcoaRadarPlaybackShow(ri)]);
     const success=results.every(x=>x.status==='fulfilled'&&x.value===true)&&s.time===pair.sat&&r.frames[r.index]===r.frames[ri]&&r.displayedAt>0&&Math.abs(spcoaV270Time(s.time)-spcoaV270Time(r.frames[r.index].time))<=SPCOA_V270_MATCH_MS;
@@ -12526,6 +12602,18 @@ async function spcoaV270Seek(pair,{rollback=true,warm=true}={}){
     r.status='Matched to satellite · '+spcoaRadarPlaybackFrameLabel(actual);spcoaRadarPlaybackSyncUi();
     return true;
 }
+// Fetch new listings in the background while the existing matched loop runs.
+// Never mutate the frame plan in flight or during a Studio export.
+function spcoaV272RefreshInBackground(){
+    const q=spcoaV270,s=spcoaV251,r=spcoaRadarPlayback,p=spcoaReadRadarPrefs();
+    if(q.refreshPending||q.refreshNext||s.exporting||r.exporting||!s.playing||!q.plan.length||Date.now()-q.checked<SPCOA_V270_REFRESH_MS)return;
+    const epoch=q.epoch,product=q.product,mode=q.mode,site=q.site;
+    q.checked=Date.now();
+    const pending=Promise.all([spcoaV251Archive(SPCOA_GOES_LAYER_CONFIG[product]),spcoaRadarPlaybackDiscoverHistory(mode,120,p)]).then(listings=>{
+        if(q.epoch===epoch&&q.product===product&&q.mode===mode&&q.site===site&&!s.exporting&&!r.exporting)q.refreshNext=listings;
+    }).catch(e=>console.debug('[SPCOA V272] archive refresh deferred',e.message)).finally(()=>{if(q.refreshPending===pending)q.refreshPending=null;});
+    q.refreshPending=pending;
+}
 async function spcoaV270Step(action,value){
     const q=spcoaV270,s=spcoaV251,r=spcoaRadarPlayback;
     if(q.busy||s.exporting||r.exporting)return;
@@ -12534,14 +12622,18 @@ async function spcoaV270Step(action,value){
         if(!q.plan.length||q.product!==spcoaReadGoesPrefs().product||q.mode!==spcoaReadRadarPrefs().mode)await spcoaV270Prepare();
         if(epoch!==q.epoch||!spcoaV260.syncRadar)return;
         let next=action==='seek'?Math.max(0,Math.min(q.plan.length-1,Math.round(+value||0))):action==='prev'?Math.max(0,q.index-1):action==='next'?Math.min(q.plan.length-1,q.index+1):action==='tick'?(q.index+1)%q.plan.length:Math.max(0,q.index);
-        if(action==='tick'&&next===0&&Date.now()-q.checked>=SPCOA_V270_REFRESH_MS){
-            try{await spcoaV270Prepare(true);}catch(e){q.checked=Date.now();console.debug('[SPCOA V270] archive refresh deferred',e.message);}
-            next=0;
+        if(action==='tick'){
+            spcoaV272RefreshInBackground();
+            if(next===0&&q.refreshNext){
+                const listings=q.refreshNext;q.refreshNext=null;
+                try{await spcoaV270Prepare(true,listings);}catch(e){q.checked=Date.now();console.debug('[SPCOA V272] archive refresh deferred',e.message);}
+                next=0;
+            }
         }
         if(epoch!==q.epoch||!spcoaV260.syncRadar)return;
-        const pair=q.plan[next];await spcoaV270Seek(pair);
+        const pair=q.plan[next];spcoaV272WarmWindow(q.plan,next);await spcoaV270Seek(pair);
         if(epoch!==q.epoch||!spcoaV260.syncRadar)return;
-        q.index=next;spcoaV270Warm(q.plan[(next+1)%q.plan.length]);
+        q.index=next;spcoaV272WarmWindow(q.plan,(next+1)%q.plan.length);
     }catch(e){if(epoch===q.epoch){spcoaV251Pause();s.status='Matched playback paused: '+e.message;console.warn('[SPCOA V270]',e);}}
     finally{q.busy=false;}
 }
@@ -12760,7 +12852,7 @@ async function spcoaV251Mp4(requestedLoops=3){
                     }
                 }
                 const img=await loadImage(src);check();
-                if(!output){canvas.width=img.naturalWidth+img.naturalWidth%2;canvas.height=img.naturalHeight+img.naturalHeight%2;ctx=canvas.getContext('2d',{alpha:false});const bitrate=24000000;const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:20,bitrateMode:'variable',bitrate});if(!codec)throw new Error('H.264 MP4 unavailable; use current Chrome or Edge');output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});video=new media.CanvasSource(canvas,{codec,bitrate,bitrateMode:'variable',keyFrameInterval:.4});output.addVideoTrack(video);await output.start();}
+                if(!output){canvas.width=img.naturalWidth+img.naturalWidth%2;canvas.height=img.naturalHeight+img.naturalHeight%2;ctx=canvas.getContext('2d',{alpha:false});const bitrate=Math.round(Math.min(48000000,Math.max(24000000,40000000*canvas.width*canvas.height/(1920*1080))));const codec=await media.getFirstEncodableVideoCodec(['avc'],{width:canvas.width,height:canvas.height,frameRate:20,bitrateMode:'variable',bitrate});if(!codec)throw new Error('H.264 MP4 unavailable; use current Chrome or Edge');output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});video=new media.CanvasSource(canvas,{codec,bitrate,bitrateMode:'variable',keyFrameInterval:.4});output.addVideoTrack(video);await output.start();}
                 ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);img.src='';
                 a.status=`Satellite MP4: encoding ${i+1}/${total} · pass ${cycle+1}/${loopCount}`;
                 // Offset the observation index by the complete previous passes.
@@ -13292,13 +13384,17 @@ async function spcoaPolarPlaybackStage(frame,token){
     const timer=setTimeout(()=>ctrl.abort(),60000);
     let bitmap=null;
     try{
-        const blob=await spcoaPolarArchiveBlob(path,ctrl.signal);
-        bitmap=await createImageBitmap(blob);
+        bitmap=spcoaV272TakeBitmap(path);
+        let blob=null;
+        if(!bitmap){
+            blob=await spcoaPolarArchiveBlob(path,ctrl.signal);
+            bitmap=await createImageBitmap(blob);
+        }
         if(ctrl.signal.aborted)throw new DOMException("Archived MRMS image timed out","AbortError");
         if(!current())return false;
         if(bitmap.width!==Number(m.width)||bitmap.height!==Number(m.height))
             throw new Error("Archived MRMS PNG dimensions do not match metadata");
-        spcoaRadarMrmsArchiveBlobs.set(path,blob);
+        if(blob)spcoaRadarMrmsArchiveBlobs.set(path,blob);
         // Download/decode immediately during the previous frame's hold time.
         if(a.playing&&!a.exporting){
             const hold=Math.max(0,a.displayedAt+a.speed-Date.now());
@@ -13596,6 +13692,39 @@ function spcoaRadarMp4DrawFrame(ctx, image, width, headerHeight) {
         width - margin, headerHeight / 2, width * 0.34);
     ctx.textAlign = "left";
 }
+// V276: keep native aspect ratio, even encoder dimensions, and a bounded
+// single-panel canvas. Prefer higher resolution before falling back.
+function spcoaV276RadarVideoSpec(image){
+    const w=image.naturalWidth+(image.naturalWidth%2);
+    const headerH=Math.max(48,Math.round(92*w/1920));
+    const rawH=image.naturalHeight+headerH;
+    const h=rawH+(rawH%2);
+    if(w<2||h<2||w>2560||h>2560||w*h>6500000)return null;
+    const bitrate=Math.round(Math.min(72000000,Math.max(24000000,40000000*w*h/(1920*1080))));
+    return {w,h,headerH,bitrate};
+}
+async function spcoaV276SelectRadarVideo(media,capture,fps,report){
+    let lastError=null;
+    for(const captureWidth of [2560,1920,1440]){
+        report(`Preparing radar MP4 · ${captureWidth}px wide…`);
+        let first=null,selected=false;
+        try{
+            first=await capture(captureWidth);
+            const spec=spcoaV276RadarVideoSpec(first);
+            if(!spec){lastError=new Error('Radar video dimensions exceed the safe canvas budget');continue;}
+            for(const hardwareAcceleration of ['prefer-software','no-preference']){
+                const opts={width:spec.w,height:spec.h,frameRate:fps,bitrateMode:'variable',
+                    bitrate:spec.bitrate,hardwareAcceleration};
+                try{
+                    const codec=await media.getFirstEncodableVideoCodec(['avc'],opts);
+                    if(codec){selected=true;return {...spec,first,captureWidth,codec,hardwareAcceleration};}
+                }catch(error){lastError=error;}
+            }
+        }catch(error){lastError=error;}
+        finally{if(first&&!selected)first.src='';}
+    }
+    throw new Error('H.264 radar MP4 capture/encoding unavailable at supported sizes'+(lastError?': '+String(lastError.message||lastError):'. Try current Chrome or Edge.'));
+}
 let spcoaRadarMp4ExportPromise=null;
 async function spcoaRadarPlaybackExportMp4(requestedLoops=3){
     const a=spcoaRadarPlayback;
@@ -13639,36 +13768,27 @@ async function spcoaRadarPlaybackExportMp4(requestedLoops=3){
             const videoFps=20;
             const repeatsPerObservation=2;
             const frameSeconds=repeatsPerObservation/videoFps; // V264: 0.1 s / observation, same as satellite MP4
-            const captureWidth=1440;
             await spcoaRadarPlaybackShow(0);
             if(!a.active||a.index!==0||(a.mode==="mrms_polar"&&spcoaPolarImagePath!==a.frames[0].polar.image_path))throw new Error("First radar frame could not be loaded");
-            const first=await loadImage(await window.__mpCapturePanel(captureWidth));
-            const w=first.naturalWidth+(first.naturalWidth%2);
-            const headerH=Math.max(48,Math.round(92*w/1920));
-            const rawH=first.naturalHeight+headerH;
-            const h=rawH+(rawH%2);
-            if(w>2048||h>2048)throw new Error("Radar video dimensions exceed safe single-panel limits");
+            const capture=async width=>loadImage(await window.__mpCapturePanel(width,{highResolution:true}));
+            const {captureWidth,first,w,h,headerH,bitrate,codec,hardwareAcceleration}=
+                await spcoaV276SelectRadarVideo(media,capture,videoFps,show);
             const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
             const ctx=canvas.getContext("2d",{alpha:false});
             if(!ctx)throw new Error("Could not create radar MP4 composition canvas");
             ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
-            const bitrate=18000000;
-            const quality=new media.Quality({bitrate});
-            const codec=await media.getFirstEncodableVideoCodec(["avc"],{
-                width:w,height:h,frameRate:videoFps,
-                bitrateMode:"variable",quality,hardwareAcceleration:"prefer-software"
-            });
-            if(!codec)throw new Error("H.264 MP4 encoding is not available; try current Chrome or Edge");
+            show(`Radar MP4 · ${w} × ${h} · ${Math.round(bitrate/1e6)} Mbps target`);
             output=new media.Output({format:new media.Mp4OutputFormat(),target:new media.BufferTarget()});
             const video=new media.CanvasSource(canvas,{
-                codec,quality,bitrateMode:"variable",keyFrameInterval:frameSeconds,
-                latencyMode:"quality",hardwareAcceleration:"prefer-software",
+                codec,bitrate,bitrateMode:"variable",keyFrameInterval:frameSeconds,
+                latencyMode:"quality",hardwareAcceleration,
                 contentHint:"detail"
             });
             output.addVideoTrack(video);
             await output.start();
             const total=a.frames.length;
-            const cacheLimit=96*1024*1024; // compressed PNGs only; NO decoded frame-array
+            const firstWidth=first.naturalWidth,firstHeight=first.naturalHeight;
+            const cacheLimit=128*1024*1024; // compressed PNGs only; NO decoded frame-array
             const canvasToBlob=()=>new Promise((resolve,reject)=>
                 canvas.toBlob(b=>b?resolve(b):reject(new Error("Radar frame cannot be compressed")),"image/png"));
             for(let cycle=0;cycle<loopCount;cycle++){
@@ -13687,7 +13807,8 @@ async function spcoaRadarPlaybackExportMp4(requestedLoops=3){
                             show(`Radar MP4: capturing ${i+1}/${total} · pass ${cycle+1}/${loopCount}…`);
                             await spcoaRadarPlaybackShow(i);
                             if(a.index!==i||(a.mode==="mrms_polar"&&spcoaPolarImagePath!==a.frames[i].polar.image_path))throw new Error("Radar frame "+(i+1)+" did not load");
-                            img=await loadImage(await window.__mpCapturePanel(captureWidth));
+                            img=await capture(captureWidth);
+                            if(img.naturalWidth!==firstWidth || img.naturalHeight!==firstHeight){img.src="";throw new Error("Radar frame dimensions changed; keep the map viewport fixed during export");}
                         }
                         spcoaRadarMp4DrawFrame(ctx,img,w,headerH);
                         img.src="";
@@ -13721,7 +13842,7 @@ async function spcoaRadarPlaybackExportMp4(requestedLoops=3){
             const stamp=frame=>frame.time?spcoaRadarPlaybackStamp(frame.time):"latest";
             const name=`SPCOA_Radar_${a.mode==="mrms_polar"?"MRMS_Ptype":a.mode==="mosaic"?"National_Mosaic":a.site||"NEXRAD"}_${stamp(a.frames[0])}_to_${stamp(a.frames[total-1])}_${loopCount}x.mp4`;
             downloadBlob(new Blob([bytes],{type:"video/mp4"}),name);
-            show(`Saved radar MP4 · ${total} observations × ${loopCount} loops · ${videoFps} fps · ${(total*frameSeconds*loopCount).toFixed(1)} seconds`);
+            show(`Saved radar MP4 · ${w} × ${h} · ${total} observations × ${loopCount} loops · ${videoFps} fps · ${(total*frameSeconds*loopCount).toFixed(1)} seconds`);
         }catch(error){
             console.error("Radar MP4 export failed",error);
             show("Radar MP4 failed: "+String(error?.message||error));
@@ -13841,8 +13962,8 @@ function spcoaRadarValidLabel(p,site,singleReady){
             return "Radar: "+site+" N0B unavailable (see console)";
         return "Radar: Loading "+site+" N0B...";
     }
-    return "Radar valid: "+(spcoaRadarMosaicTime?spcoaObsFormat(spcoaRadarMosaicTime)+" (IEM latest mosaic listed)":
-        spcoaRadarMosaicTimeChecked?"time unavailable (CONUS mosaic)":"checking IEM...");
+    return "National Mosaic · "+(spcoaObsRecent(spcoaRadarMosaicTime,1)?"Latest: "+spcoaObsFormat(spcoaRadarMosaicTime):
+        spcoaRadarMosaicTimeChecked?"Live · time unavailable":"Checking time...");
 }
 function spcoaRadarSetValidText(p,site,singleReady){
     const node=document.getElementById('spcoa-radar-valid');
@@ -21020,161 +21141,182 @@ function getMarchingSegments(
    MSLP LABEL
    ========================================================================================= */
 
-function drawMslpLabel(
-    ctx,
-    x,
-    y,
-    angle,
-    level,
-    color = "#000000",
-    haloColor = "rgba(255,255,255,0.88)"
-) {
-
-    /*
-     * Keep text from becoming upside down when the local contour
-     * direction points leftward.
-     */
-    if (
-        angle >
-        Math.PI / 2
-    ) {
-
-        angle -=
-            Math.PI;
-
-    }
-
-
-    if (
-        angle <
-        -Math.PI / 2
-    ) {
-
-        angle +=
-            Math.PI;
-
-    }
-
-
+// V274: use the actual stroke width, including the per-field thickness slider
+// and the existing level-specific line hierarchy. All units are CSS pixels.
+function spcoaV274LabelStyle(lineWidth) {
+    const w = Number.isFinite(lineWidth) && lineWidth > 0 ? lineWidth : 1;
+    const fontSize = Math.max(10, Math.min(25, Math.round(9 + 2 * w)));
+    return {fontSize, haloWidth: Math.min(5, 1.5 + 0.35 * w), lineWidth:w};
+}
+function spcoaV274Upright(angle) {
+    if (angle > Math.PI / 2) angle -= Math.PI;
+    if (angle < -Math.PI / 2) angle += Math.PI;
+    return angle;
+}
+function spcoaV274LabelText(level) {
+    return Number.isInteger(level) ? String(level) : String(Number(level.toFixed(2)));
+}
+function drawMslpLabel(ctx, x, y, angle, level, color, style) {
     ctx.save();
-
-
-    ctx.translate(
-        x,
-        y
-    );
-
-
-    ctx.rotate(
-        angle
-    );
-
-
-    ctx.font =
-        "bold 11px Arial, Helvetica, sans-serif";
-
-
-    ctx.textAlign =
-        "center";
-
-
-    ctx.textBaseline =
-        "middle";
-
-
-    /*
-     * Thin white halo.
-     *
-     * This is intentionally much lighter than the earlier version so
-     * the labels remain readable without looking overly bold.
-     */
-    ctx.lineWidth =
-        1.5;
-
-
-    ctx.lineJoin =
-        "round";
-
-
-    ctx.strokeStyle =
-        haloColor;
-
-
-    ctx.strokeText(
-
-        Number.isInteger(level) ? String(level) : String(Number(level.toFixed(2))),
-
-        0,
-
-        0
-
-    );
-
-
-    ctx.fillStyle =
-        color;
-
-
-    ctx.fillText(
-
-        Number.isInteger(level) ? String(level) : String(Number(level.toFixed(2))),
-
-        0,
-
-        0
-
-    );
-
-
+    ctx.translate(x,y);
+    ctx.rotate(spcoaV274Upright(angle));
+    ctx.font = `bold ${style.fontSize}px Arial, Helvetica, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = style.haloWidth;
+    ctx.lineJoin = 'round';
+    // Keep a thin text halo for contrast. The contour itself has a real gap
+    // made by clipping only its own stroke, never by erasing canvas pixels.
+    ctx.strokeStyle = 'rgba(255,255,255,0.94)';
+    ctx.strokeText(spcoaV274LabelText(level),0,0);
+    ctx.fillStyle = color;
+    ctx.fillText(spcoaV274LabelText(level),0,0);
     ctx.restore();
-
+}
+// Prepare one independent label job per connected path, not per level or per
+// arbitrary marching-squares segment count. A tiny but visible closed loop
+// is eligible even when it has only a few vertices.
+function spcoaV274LabelPath(line, level, color, lineWidth) {
+    if (!line || line.length < 2) return null;
+    const distances = new Float64Array(line.length);
+    for (let i=1;i<line.length;i++) distances[i] = distances[i-1] +
+        Math.hypot(line[i].x-line[i-1].x,line[i].y-line[i-1].y);
+    const length=distances[distances.length-1];
+    if (!Number.isFinite(length) || length < 6) return null;
+    return {line,distances,length,level,color,style:spcoaV274LabelStyle(lineWidth)};
+}
+function spcoaV274PointAt(job,distance) {
+    const {line,distances,length}=job;
+    const d=Math.max(0,Math.min(length,distance));
+    let lo=0,hi=distances.length-1;
+    while(hi-lo>1){const m=(lo+hi)>>1;if(distances[m]<d)lo=m;else hi=m;}
+    const span=distances[hi]-distances[lo];
+    const t=span>0?(d-distances[lo])/span:0;
+    return {x:line[lo].x+(line[hi].x-line[lo].x)*t,y:line[lo].y+(line[hi].y-line[lo].y)*t};
+}
+function spcoaV274FindPlacement(ctx,job,width,height,accepted) {
+    const {length,style}=job;
+    ctx.font=`bold ${style.fontSize}px Arial, Helvetica, sans-serif`;
+    const metric=ctx.measureText(spcoaV274LabelText(job.level));
+    const halfW=metric.width/2+style.haloWidth/2+2;
+    const halfH=style.fontSize*.6+style.haloWidth/2+2;
+    // Search from the middle, then progressively alternate on either side.
+    // Arc-length positions work for unevenly spaced vertices and closed loops.
+    const n=Math.min(240,Math.max(8,Math.ceil(length/12)));
+    const slots=Array.from({length:n},(_,i)=>(i+.5)*length/n);
+    slots.push(length/2);
+    slots.sort((a,b)=>Math.abs(a-length/2)-Math.abs(b-length/2));
+    for(const d of slots){
+        const p=spcoaV274PointAt(job,d);
+        const delta=Math.min(8,length/4);
+        const a=spcoaV274PointAt(job,d-delta),b=spcoaV274PointAt(job,d+delta);
+        const angle=spcoaV274Upright(Math.atan2(b.y-a.y,b.x-a.x));
+        const c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+        const rx=halfW*c+halfH*s,ry=halfW*s+halfH*c;
+        const box={x:p.x,y:p.y,angle,left:p.x-rx,right:p.x+rx,top:p.y-ry,bottom:p.y+ry};
+        // Allow for the stroke radius as well as the text/halo. Very tiny
+        // paths must not disappear completely underneath their own label.
+        box.gapHalfW=halfW+style.lineWidth/2;
+        box.gapHalfH=halfH+style.lineWidth/2;
+        if(box.left<2||box.top<2||box.right>width-2||box.bottom>height-2)continue;
+        // Collision based on rendered label size, not fixed 75–195px distance.
+        if(accepted.some(q=>box.left<q.right&&box.right>q.left&&box.top<q.bottom&&box.bottom>q.top))continue;
+        if(!spcoaV275GapLeavesPath(job,box))continue;
+        return box;
+    }
+    return null;
 }
 
 
-/* =========================================================================================
-   DISTANCE BETWEEN LABELS
-   ========================================================================================= */
-
-function labelTooClose(
-    x,
-    y,
-    existingLabels,
-    minimumDistance
-) {
-
-    for (
-        const label
-        of
-        existingLabels
-    ) {
-
-        const dx =
-            x -
-            label.x;
-
-
-        const dy =
-            y -
-            label.y;
-
-
-        if (
-            Math.hypot(
-                dx,
-                dy
-            ) <
-            minimumDistance
-        ) {
-
-            return true;
-
+// V275: estimate the arc length outside the oriented gap. Reject placements
+// that would swallow a small loop, but allow a short contour with a usable arc.
+// Liang-Barsky segment clipping in label-local coordinates.
+function spcoaV275GapLeavesPath(job,box){
+    const c=Math.cos(box.angle),s=Math.sin(box.angle),w=box.gapHalfW,h=box.gapHalfH;
+    let outside=0;
+    const needed=Math.max(4,job.style.lineWidth*2,job.length*.25);
+    for(let i=1;i<job.line.length;i++){
+        const a=job.line[i-1],b=job.line[i];
+        const ax=(a.x-box.x)*c+(a.y-box.y)*s,ay=-(a.x-box.x)*s+(a.y-box.y)*c;
+        const bx=(b.x-box.x)*c+(b.y-box.y)*s,by=-(b.x-box.x)*s+(b.y-box.y)*c;
+        const dx=bx-ax,dy=by-ay;
+        let lo=0,hi=1,intersects=true;
+        for(const [p,q] of [[-dx,ax+w],[dx,w-ax],[-dy,ay+h],[dy,h-ay]]){
+            if(Math.abs(p)<1e-12){if(q<0){intersects=false;break;}continue;}
+            const t=q/p;
+            if(p<0)lo=Math.max(lo,t);else hi=Math.min(hi,t);
+            if(lo>hi){intersects=false;break;}
         }
-
+        const length=job.distances[i]-job.distances[i-1];
+        outside+=length*(intersects?1-Math.max(0,hi-lo):1);
+        if(outside>=needed)return true;
     }
-
-
     return false;
-
+}
+function spcoaV275SegmentKey(a,b){
+    const x=contourPointKey(a),y=contourPointKey(b);
+    return x<y?x+'|'+y:y+'|'+x;
+}
+// An even-odd clipping region omits only this contour's own stroke inside
+// the label gap. Original geometry, line joins and dash phase stay intact.
+function spcoaV275ClipGap(ctx,box,width,height){
+    const c=Math.cos(box.angle),s=Math.sin(box.angle);
+    const w=box.gapHalfW,h=box.gapHalfH;
+    ctx.beginPath();
+    const margin=Math.max(w,h,32)+32;
+    ctx.rect(-margin,-margin,width+2*margin,height+2*margin);
+    [[-w,-h],[w,-h],[w,h],[-w,h]].forEach(([x,y],i)=>{
+        const px=box.x+x*c-y*s,py=box.y+x*s+y*c;
+        if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    });
+    ctx.closePath();ctx.clip('evenodd');
+}
+function spcoaV275DrawPath(ctx,line){
+    if(!line||line.length<2)return;
+    ctx.moveTo(line[0].x,line[0].y);
+    for(let i=1;i<line.length;i++)ctx.lineTo(line[i].x,line[i].y);
+}
+function spcoaV275StrokeLevel(ctx,record,width,height){
+    ctx.strokeStyle=record.color;ctx.lineWidth=record.lineWidth;
+    ctx.setLineDash(record.dash);ctx.lineDashOffset=record.dashOffset;
+    const placed=record.jobs.filter(j=>j.placement);
+    // Preserve the old unstitched segment drawing for non-smoothed fields,
+    // including the original segment orientation and dash resets.
+    const gapGroups=new Map();
+    if(record.segments){
+        const edges=new Map();
+        for(const job of placed){
+            for(let i=1;i<job.line.length;i++){
+                const key=spcoaV275SegmentKey(job.line[i-1],job.line[i]);
+                let group=edges.get(key);if(!group)edges.set(key,group=[]);
+                group.push(job);
+            }
+        }
+        ctx.beginPath();
+        for(const segment of record.segments){
+            const group=edges.get(spcoaV275SegmentKey(segment[0],segment[1]));
+            const job=group?.shift();
+            if(job){let list=gapGroups.get(job);if(!list)gapGroups.set(job,list=[]);list.push(segment);}
+            else spcoaV275DrawPath(ctx,segment);
+        }
+        ctx.stroke();
+    }else{
+        const labeled=new Map(placed.map(j=>[j.line,j]));
+        ctx.beginPath();
+        for(const line of record.lines){
+            const job=labeled.get(line);
+            if(job)gapGroups.set(job,[line]);else spcoaV275DrawPath(ctx,line);
+        }
+        ctx.stroke();
+    }
+    for(const [job,paths] of gapGroups){
+        ctx.save();
+        try{
+            spcoaV275ClipGap(ctx,job.placement,width,height);
+            ctx.beginPath();for(const path of paths)spcoaV275DrawPath(ctx,path);
+            ctx.stroke();
+        }finally{ctx.restore();}
+    }
 }
 
 
@@ -21928,6 +22070,7 @@ async function renderContourField(
         metadata.display.labels !== false;
 
     const labelCandidates = [];
+    const labelStrokeLevels = [];
 
     contourCtx.save();
 
@@ -22068,6 +22211,15 @@ async function renderContourField(
         // frontogenesis, etc.) and scale only this selected contour field.
         if(field === "dgz_depth") contourCtx.lineWidth = level % 500 === 0 ? 2.0 : 1.15;
         contourCtx.lineWidth*=spcoaV159ContourMultiplier(field);
+        const labelLineWidth=contourCtx.lineWidth;
+        const strokeRecord={color:contourColor,lineWidth:labelLineWidth,
+            dash:contourCtx.getLineDash(),dashOffset:contourCtx.lineDashOffset,
+            lines:[],segments:null,jobs:[]};
+        const queueLabel=line=>{
+            if(!labelsEnabled)return;
+            const job=spcoaV274LabelPath(line,level,contourColor,labelLineWidth);
+            if(job){labelCandidates.push(job);strokeRecord.jobs.push(job);}
+        };
         contourCtx.beginPath();
 
         let segmentCounter = 0;
@@ -22093,13 +22245,7 @@ async function renderContourField(
                     contourCtx.moveTo(ax,ay);
                     contourCtx.lineTo(bx,by);
                     segmentCounter++;
-                    if (labelsEnabled && segmentCounter % 180 === 0) {
-                        const labelX=(ax+bx)/2,labelY=(ay+by)/2;
-                        if (labelX>35 && labelX<width-35 && labelY>20 && labelY<height-20) {
-                            labelCandidates.push({x:labelX,y:labelY,
-                                angle:Math.atan2(by-ay,bx-ax),level,color:contourColor});
-                        }
-                    }
+                    if (labelsEnabled) levelSegments.push([{x:ax,y:ay},{x:bx,y:by}]);
                 }
             }
         } else {
@@ -22186,42 +22332,7 @@ async function renderContourField(
 
                     segmentCounter++;
 
-                    if (
-                        labelsEnabled &&
-                        segmentCounter % 180 === 0
-                    ) {
-
-                        const labelX =
-                            (pointA.x + pointB.x) / 2;
-
-                        const labelY =
-                            (pointA.y + pointB.y) / 2;
-
-                        if (
-                            labelX > 35 &&
-                            labelX < width - 35 &&
-                            labelY > 20 &&
-                            labelY < height - 20
-                        ) {
-
-                            const angle =
-                                Math.atan2(
-                                    pointB.y - pointA.y,
-                                    pointB.x - pointA.x
-                                );
-
-                            labelCandidates.push({
-                                x: labelX,
-                                y: labelY,
-                                angle,
-                                level,
-                                color: contourColor
-                            });
-
-                        }
-
-                    }
-
+                    if (labelsEnabled) levelSegments.push(segment);
                 }
 
             }
@@ -22312,70 +22423,22 @@ async function renderContourField(
                         rawLine.length - 1
                     );
 
-                // Composite: leave short contours unlabelled to avoid repeated
-                // numbers squeezed into tiny loops. The line remains drawn.
-                const compositeLabelLength = definition.compositeContour
-                    ? rawLine.reduce((distance, point, index) => {
-                          if (!index) return distance;
-                          const previous = rawLine[index - 1];
-                          return distance + Math.hypot(point.x - previous.x,
-                                                       point.y - previous.y);
-                      }, 0)
-                    : Infinity;
-                if (
-                    labelsEnabled &&
-                    rawLine.length >= ((field === "dcape" || field === "dgz_depth") ? 5 : 8) &&
-                    compositeLabelLength >= ((field === "dcape" || field === "dgz_depth") ? 75 : 145)
-                ) {
-
-                    const middleIndex =
-                        Math.floor(line.length / 2);
-
-                    const previousIndex =
-                        Math.max(
-                            0,
-                            middleIndex - 2
-                        );
-
-                    const nextIndex =
-                        Math.min(
-                            line.length - 1,
-                            middleIndex + 2
-                        );
-
-                    const labelPoint =
-                        line[middleIndex];
-
-                    if (
-                        labelPoint.x > 35 &&
-                        labelPoint.x < width - 35 &&
-                        labelPoint.y > 20 &&
-                        labelPoint.y < height - 20
-                    ) {
-
-                        const angle =
-                            Math.atan2(
-                                line[nextIndex].y - line[previousIndex].y,
-                                line[nextIndex].x - line[previousIndex].x
-                            );
-
-                        labelCandidates.push({
-                            x: labelPoint.x,
-                            y: labelPoint.y,
-                            angle,
-                            level,
-                            color: contourColor
-                        });
-
-                    }
-
-                }
-
+                if(labelsEnabled)strokeRecord.lines.push(line);
+                queueLabel(line);
             }
 
         }
 
-        contourCtx.stroke();
+        // Non-smoothed products retain their original segment rendering.
+        // Stitch a separate copy only to identify connected label paths.
+        if (!smoothGeometry && labelsEnabled) {
+            strokeRecord.segments=levelSegments;
+            for (const line of stitchContourSegments(levelSegments)) queueLabel(line);
+        }
+        // Decide all label placements before drawing their strokes. No pixel
+        // removal is needed and no unrelated contour can be clipped.
+        if(labelsEnabled)labelStrokeLevels.push(strokeRecord);
+        else contourCtx.stroke();
 
     }
 
@@ -22393,115 +22456,24 @@ async function renderContourField(
     }
 
     contourLabelCtx.save();
-
-    const minimumLabelDistance =
-        // DCAPE was inheriting the composite 195px spacing, hiding many
-        // 100-J/kg labels and making the result appear to use 200-J/kg bins.
-        (field === "dcape" || field === "dgz_depth") ? 75 :
-        definition.compositeContour ? 195 :
-        (field === "warm_cloud_depth" || field === "freezing_level_height" || field === "lcl_height")
-            ? 80 : 95;
-
-    for (
-        const candidate
-        of
-        labelCandidates
-    ) {
-
-        if (
-            labelTooClose(
-                candidate.x,
-                candidate.y,
-                acceptedLabels,
-                minimumLabelDistance
-            )
-        ) {
-            continue;
-        }
-
-        /*
-         * Matplotlib-style inline labels for MSLP and geopotential heights.
-         *
-         * Remove only the contour line underneath the text. Because contourCanvas
-         * is transparent, the filled weather field remains visible through the
-         * gap; this is not a white label box.
-         */
-        {
-
-            let gapAngle =
-                candidate.angle;
-
-            if (gapAngle > Math.PI / 2) {
-                gapAngle -= Math.PI;
-            }
-
-            if (gapAngle < -Math.PI / 2) {
-                gapAngle += Math.PI;
-            }
-
-            contourCtx.save();
-
-            contourCtx.translate(
-                candidate.x,
-                candidate.y
-            );
-
-            contourCtx.rotate(
-                gapAngle
-            );
-
-            contourCtx.font =
-                "bold 11px Arial, Helvetica, sans-serif";
-
-            const labelText =
-                Number.isInteger(candidate.level)
-                    ? String(candidate.level)
-                    : String(Number(candidate.level.toFixed(2)));
-
-            const labelWidth =
-                contourCtx.measureText(
-                    labelText
-                ).width;
-
-            /*
-             * About 4 px of open contour on each side of the text, similar to
-             * Matplotlib clabel(inline=True, inline_spacing=...).
-             */
-            const horizontalPadding =
-                4;
-
-            const verticalPadding =
-                3;
-
-            contourCtx.clearRect(
-                -labelWidth / 2 - horizontalPadding,
-                -11 / 2 - verticalPadding,
-                labelWidth + horizontalPadding * 2,
-                11 + verticalPadding * 2
-            );
-
-            contourCtx.restore();
-
-        }
-
-        drawMslpLabel(
-            contourLabelCtx,
-            candidate.x,
-            candidate.y,
-            candidate.angle,
-            candidate.level,
-            candidate.color,
-            "rgba(255,255,255,0.0)"
-        );
-
-        acceptedLabels.push({
-            x: candidate.x,
-            y: candidate.y
-        });
-
+    // Give small contours first choice of available positions; long paths have
+    // many more alternatives. Each successful path is drawn only once.
+    labelCandidates.sort((a,b)=>a.length-b.length);
+    for(const job of labelCandidates){
+        const placement=spcoaV274FindPlacement(contourLabelCtx,job,width,height,acceptedLabels);
+        if(!placement)continue;
+        job.placement=placement;
+        drawMslpLabel(contourLabelCtx,placement.x,placement.y,placement.angle,
+            job.level,job.color,job.style);
+        acceptedLabels.push(placement);
     }
 
     contourLabelCtx.restore();
+    contourCtx.save();
+    try{
+        contourCtx.lineJoin='round';contourCtx.lineCap='round';
+        for(const record of labelStrokeLevels)spcoaV275StrokeLevel(contourCtx,record,width,height);
+    }finally{contourCtx.restore();}
 
 }
 
@@ -28068,6 +28040,16 @@ async function spcoaDrawExportMapBase(ctx, outW, mapH, mapY = 0, options = {}) {
                 }
                 await spcoaRadarWaitForMapTiles(12000);
             }
+            if(!spcoaRadarPlayback.active && radarPrefs.mode==='mosaic' && !spcoaObsRecent(spcoaRadarMosaicTime,1)){
+                let timer;
+                try{
+                    const t=await Promise.race([spcoaObsRadarMosaicValid(),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),12000);})]);
+                    if(spcoaReadRadarPrefs().enabled&&spcoaReadRadarPrefs().mode==='mosaic'&&!spcoaRadarPlayback.active){
+                        spcoaRadarMosaicTime=spcoaObsRecent(t,1);spcoaRadarMosaicTimeChecked=true;
+                        spcoaRadarSetValidText(spcoaReadRadarPrefs(),null,false);
+                    }
+                }finally{clearTimeout(timer);}
+            }
             if(!spcoaRadarPlayback.active && (radarPrefs.mode==="auto" || radarPrefs.mode==="single")){
                 const expectedSite=spcoaL3DesiredSite(radarPrefs);
                 if(!expectedSite || !spcoaRadarActiveKey?.startsWith(`n0b|${expectedSite}|`) ||
@@ -28452,9 +28434,9 @@ function spcoaConciseObservationFooterItems() {
                 });
             } else {
                 result.push({
-                    text: "CONUS Base Reflectivity Valid: " +
-                        (spcoaRadarReady && spcoaRadarMosaicTime
-                            ? spcoaObsFormat(spcoaRadarMosaicTime) : "time unavailable"),
+                    text: "National Mosaic · " +
+                        (spcoaRadarReady && spcoaObsRecent(spcoaRadarMosaicTime,1)
+                            ? "Latest: "+spcoaObsFormat(spcoaRadarMosaicTime) : "Live · time unavailable"),
                     color: null
                 });
             }
@@ -29026,9 +29008,10 @@ window.__mpStudioAnimationBegin = async function(kind) {
 window.__mpStudioAnimationSeek = async function(state,index){
     if(state.kind==='combined'){
         const pair=state.plan[index];
+        spcoaV272WarmWindow(state.plan,index);
         if(!pair||!await spcoaV270Seek(pair,{rollback:false,warm:true}))throw new Error('Matched frame '+(index+1)+' failed');
-        // Prefetch only the next pair; never mutate the locked timeline.
-        spcoaV270Warm(state.plan[(index+1)%state.plan.length]);
+        // Prefetch the bounded next window; never mutate the locked timeline.
+        spcoaV272WarmWindow(state.plan,(index+1)%state.plan.length);
     }else if(state.kind==='satellite'){
         if(spcoaV251.frames[index]?.time!==state.plan[index]||!await spcoaV251Show(index))throw new Error('Satellite frame '+(index+1)+' failed: '+spcoaV251.status);
         if(spcoaV251.time!==state.plan[index])throw new Error('Satellite valid time did not advance.');
