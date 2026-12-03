@@ -1,3 +1,4 @@
+/* V268: adjustable four-type MRMS legend in the shared Graphics Studio PNG/MP4 compositor. */
 /* V267: preserve fixed numerical contours, fills and vectors in observation animations; isolate high-DPI capture from numerical redraws. */
 /* V266: clear Graphics Studio animation source labels; preserve V265 automatic selection and export behavior. */
 /* V265: choose the active observation timeline for Graphics Studio, with explicit high-quality MP4 settings and higher-resolution capture. */
@@ -512,7 +513,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V267"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V268"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -6579,10 +6580,65 @@ if (!__MP_CHILD) {
                 .replace(/^MRMS 4-type reflectivity(?: \(archive\))? · MRMS valid\s*/i,'MRMS valid: ')
             }));
         }
-        function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}, showRadarKey=true, radarMode='both', technical=false, radarPosition='beside') {
+        // V268: MRMS color ramps are passed by the captured child, not re-created
+        // from approximate display colors. Descriptions are relative reflectivity only.
+        function spcoaV268MRMSLegend(spec,width,theme,layout='horizontal',mode='public',boxed=false){
+            if(!spec||!Array.isArray(spec.categories)||spec.categories.length!==4)return null;
+            const stacked=layout==='stacked',numeric=mode!=='public',words=mode!=='numeric';
+            const c=document.createElement('canvas');c.width=Math.max(300,Math.round(width));
+            // A normalized logical coordinate system makes size changes proportional.
+            const W=stacked?520:1240,scale=c.width/W;
+            const H=stacked?(numeric&&words?326:301):(numeric&&words?168:145);
+            c.height=Math.ceil(H*scale);
+            const ctx=c.getContext('2d');ctx.scale(scale,scale);
+            if(boxed){ctx.fillStyle=theme.card||theme.bg;ctx.fillRect(0,0,W,H);ctx.strokeStyle=theme.muted;ctx.globalAlpha=.5;ctx.strokeRect(.5,.5,W-1,H-1);ctx.globalAlpha=1;}
+            const title=mode==='public'?'Precipitation Type & Intensity':'Precipitation Type & Reflectivity (dBZ)';
+            const write=(text,x,y,font,color,align='center',max)=>{ctx.font=font;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='middle';if(max!==undefined)ctx.fillText(text,x,y,max);else ctx.fillText(text,x,y);};
+            write(title,W/2,22,`700 ${stacked?22:28}px Arial,sans-serif`,theme.ink,'center',W-28);
+            const ramp=(cat,x,y,w,h)=>{
+                const lo=cat.stops[0][0],hi=cat.stops.at(-1)[0],gradient=ctx.createLinearGradient(x,y,x+w,y);
+                for(const [value,color] of cat.stops)gradient.addColorStop((value-lo)/(hi-lo),color);
+                ctx.fillStyle=gradient;ctx.fillRect(x,y,w,h);
+                ctx.strokeStyle=theme.muted;ctx.globalAlpha=.45;ctx.strokeRect(x+.5,y+.5,w-1,h-1);ctx.globalAlpha=1;
+                // Rain below the configured threshold is not shown by the product.
+                if(cat.key==='rain'&&Number.isFinite(spec.rainMin)&&spec.rainMin>lo){
+                    const excluded=w*Math.min(1,(spec.rainMin-lo)/(hi-lo));
+                    ctx.fillStyle=theme.bg;ctx.globalAlpha=.76;ctx.fillRect(x,y,excluded,h);ctx.globalAlpha=1;
+                    ctx.strokeStyle=theme.ink;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x+excluded,y);ctx.lineTo(x+excluded,y+h);ctx.stroke();
+                }
+            };
+            const labels=(x,y,w)=>{
+                const font=stacked?17:19;
+                if(words){['Light','Moderate','Heavy'].forEach((t,i)=>write(t,x+w*i/2,y,`600 ${font}px Arial,sans-serif`,theme.ink,i===0?'left':i===2?'right':'center'));y+=22;}
+                if(numeric){[5,15,25,35,45,55,65].forEach((d,i)=>write(String(d),x+w*i/6,y,`500 ${stacked?14:16}px Arial,sans-serif`,theme.muted,i===0?'left':i===6?'right':'center'));}
+            };
+            if(stacked){
+                const x=162,w=W-x-18,barH=25,first=80,step=48;
+                labels(x,46,w);
+                // Combined labels take two rows; move the first ramp down accordingly.
+                const start=first+(numeric&&words?20:0);
+                spec.categories.forEach((cat,i)=>{
+                    const y=start+i*step;
+                    write(cat.label,14,y+barH/2,'600 20px Arial,sans-serif',theme.ink,'left',x-24);
+                    ramp(cat,x,y,w,barH);
+                });
+            }else{
+                const pad=20,gap=20,w=(W-2*pad-3*gap)/4;
+                spec.categories.forEach((cat,i)=>{
+                    const x=pad+i*(w+gap);
+                    write(cat.label,x+w/2,49,'600 23px Arial,sans-serif',theme.ink,'center',w);
+                    ramp(cat,x,63,w,24);labels(x,101,w);
+                });
+            }
+            const cutoff=Number.isFinite(spec.rainMin)&&spec.rainMin>5;
+            const note=cutoff?(mode==='public'?'Relative reflectivity · weak rain echoes filtered.':`Relative reflectivity · rain shown from ${spec.rainMin} dBZ.`):'Relative reflectivity intensity; not precipitation rate.';
+            write(note,W/2,H-13,`400 ${stacked?15:17}px Arial,sans-serif`,theme.muted,'center',W-24);
+            return c;
+        }
+        function spcoaV234ComposeMap(source, position, theme, timeMode, includePanelTimes, labelMode='both', customLabels={}, showRadarKey=true, radarMode='both', technical=false, radarPosition='beside', mrmsSettings={}) {
             const count=source.panels.length, panelW=Math.max(1920,...source.panels.map(p=>p.image.width)), gap=8;
             const cols=count===1?1:2, rows=count===4?2:1;
-            const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,radarLegendSpec,footerItems,observationItems,analysisIso})=>{
+            const parts=source.panels.map(({image,legend,legendSpec,mapH,legendX,legendY,radarLegend,radarLegendSpec,mrmsLegendSpec,footerItems,observationItems,analysisIso})=>{
                 const below=position==='below' && !!(legend||legendSpec);
                 const hasRadar=showRadarKey&&!!radarLegendSpec;
                 const beside=below&&hasRadar&&radarPosition==='beside';
@@ -6595,7 +6651,19 @@ if (!__MP_CHILD) {
                 const redesigned=position!=='original'?spcoaV236Legend(legendSpec,below?(beside?pairW:image.width*.72):Math.min(640,image.width*.55),theme,below,labelMode,customLabels):null;
                 const scalarRowH=below?(redesigned?redesigned.height+16:Math.ceil(legend.height*1.55)+12):0;
                 const radarKey=hasRadar?spcoaV236Legend(radarLegendSpec,beside?pairW:inMap?Math.min(960,image.width*.55):image.width*.72,theme,!inMap,radarMode):null;
-                const rowH=beside?Math.max(scalarRowH,radarKey.height+16):scalarRowH+(radarKey&&!inMap?radarKey.height+12:0);
+                const showMRMS=showRadarKey&&!!mrmsLegendSpec;
+                const mrmsPosition=mrmsSettings.position||'below';
+                const mrmsSide=showMRMS&&mrmsPosition==='side-right';
+                const mrmsCorner=showMRMS&&/^(top|bottom)-(left|right)$/.test(mrmsPosition)&&
+                    !(legend||legendSpec ? (position===mrmsPosition || position==='original'&&mrmsPosition==='bottom-left') : false);
+                const mrmsLayout=mrmsSettings.layout==='auto'||!mrmsSettings.layout?(mrmsSide||mrmsCorner?'stacked':'horizontal'):mrmsSettings.layout;
+                const mrmsSize=({small:.82,normal:1,large:1.18})[mrmsSettings.size]||1;
+                const mrmsWidth=Math.min(image.width-36,Math.round(image.width*(mrmsSide?.30:mrmsCorner?(mrmsLayout==='stacked'?.37:.58):mrmsLayout==='stacked'?.53:.94)*mrmsSize));
+                const mrmsKey=showMRMS?spcoaV268MRMSLegend(mrmsLegendSpec,mrmsWidth,theme,mrmsLayout,mrmsSettings.mode||'public',mrmsSide||mrmsCorner):null;
+                const mrmsBelow=!!mrmsKey&&!mrmsSide&&!mrmsCorner;
+                const ordinaryRowH=beside?Math.max(scalarRowH,radarKey.height+16):scalarRowH+(radarKey&&!inMap?radarKey.height+12:0);
+                const rowH=ordinaryRowH+(mrmsBelow?mrmsKey.height+16:0);
+                const sideW=mrmsSide&&mrmsKey?mrmsKey.width+36:0;
                 // Keep parameter names, swatches and observation times, but omit the
                 // diagnostic version label and any duplicate analysis timestamp.
                 const items=spcoaV241FooterItems(footerItems,observationItems,technical).map(i=>({...i,text:spcoaV238ObservationText(i.text,timeMode)}));
@@ -6616,28 +6684,28 @@ if (!__MP_CHILD) {
                 }
                 if(row.length)rows.push({row,used});
                 const footerH=rows.length?rows.length*fp(36)+fp(14):0;
-                const c=document.createElement('canvas');c.width=image.width;c.height=mapH+rowH+footerH;
+                const c=document.createElement('canvas');c.width=image.width+sideW;c.height=mapH+rowH+footerH;
                 const ctx=c.getContext('2d',{alpha:false});ctx.fillStyle=theme.bg;ctx.fillRect(0,0,c.width,c.height);
                 ctx.drawImage(image,0,0,image.width,mapH,0,0,image.width,mapH);
                 ctx.font=`500 ${fp(28)}px Arial, sans-serif`;ctx.textBaseline='middle';ctx.textAlign='left';
                 rows.forEach(({row,used},i)=>{
-                    let x=(c.width-used)/2;const y=mapH+rowH+fp(7)+i*fp(36)+fp(18);
+                    let x=(image.width-used)/2;const y=mapH+rowH+fp(7)+i*fp(36)+fp(18);
                     row.forEach((item,j)=>{if(j)x+=fp(28);if(item.color){ctx.fillStyle=item.color;ctx.fillRect(x,y-fp(3),fp(26),fp(6));}ctx.fillStyle=theme.muted;ctx.fillText(item.text,x+(item.color?fp(36):0),y);x+=item.width;});
                 });
                 if(legend||redesigned){
                     const key=redesigned||legend;
                     let x=legendX,y=legendY,w=key.width,h=key.height;
-                    if(below){if(!redesigned){w=Math.round(w*1.55);h=Math.round(h*1.55);if(beside&&w>pairW){h=Math.round(h*pairW/w);w=pairW;}}x=beside?pairPad+Math.round((pairW-w)/2):Math.round((c.width-w)/2);y=mapH+8;}
+                    if(below){if(!redesigned){w=Math.round(w*1.55);h=Math.round(h*1.55);if(beside&&w>pairW){h=Math.round(h*pairW/w);w=pairW;}}x=beside?pairPad+Math.round((pairW-w)/2):Math.round((image.width-w)/2);y=mapH+8;}
                     else if(position!=='original'){
                         const pad=18, top=position.startsWith('top'), right=position.endsWith('right');
                         // Leave room for the separately rendered MRMS four-type key.
-                        x=right?c.width-w-pad-(radarLegend?90:0):pad;
+                        x=right?image.width-w-pad:pad;
                         y=top?pad:mapH-h-pad;
                         if(count>1&&top&&!right)y+=50;
                     }
                     if(!below){
-                        const ratio=Math.min(1,(c.width-36)/w,Math.max(1,mapH-36)/h);w=Math.round(w*ratio);h=Math.round(h*ratio);
-                        x=Math.max(0,Math.min(c.width-w,x));y=Math.max(0,Math.min(mapH-h,y));
+                        const ratio=Math.min(1,(image.width-36)/w,Math.max(1,mapH-36)/h);w=Math.round(w*ratio);h=Math.round(h*ratio);
+                        x=Math.max(0,Math.min(image.width-w,x));y=Math.max(0,Math.min(mapH-h,y));
                     }
                     ctx.drawImage(key,x,y,w,h);
                 }
@@ -6645,13 +6713,26 @@ if (!__MP_CHILD) {
                     if(inMap){
                         const pad=18,ratio=Math.min(1,(c.width-2*pad)/radarKey.width,Math.max(1,mapH-2*pad)/radarKey.height);
                         const w=Math.round(radarKey.width*ratio),h=Math.round(radarKey.height*ratio);
-                        const x=radarPosition.endsWith('right')?c.width-w-pad:pad;
+                        const x=radarPosition.endsWith('right')?image.width-w-pad:pad;
                         const y=radarPosition.startsWith('top')?Math.min(mapH-h,pad+(count>1&&radarPosition.endsWith('left')?50:0)):mapH-h-pad;
                         ctx.drawImage(radarKey,x,y,w,h);
                     }else{
-                        const x=beside?pairPad+pairW+pairGap+Math.round((pairW-radarKey.width)/2):Math.round((c.width-radarKey.width)/2);
+                        const x=beside?pairPad+pairW+pairGap+Math.round((pairW-radarKey.width)/2):Math.round((image.width-radarKey.width)/2);
                         ctx.drawImage(radarKey,x,beside?mapH+8:mapH+scalarRowH+6);
                     }
+                }
+                if(mrmsKey){
+                    if(mrmsSide){
+                        const ratio=Math.min(1,Math.max(1,mapH-24)/mrmsKey.height);
+                        const w=Math.round(mrmsKey.width*ratio),h=Math.round(mrmsKey.height*ratio);
+                        ctx.drawImage(mrmsKey,image.width+(sideW-w)/2,Math.max(12,(mapH-h)/2),w,h);
+                    }else if(mrmsCorner){
+                        const pad=18,ratio=Math.min(1,(image.width-2*pad)/mrmsKey.width,Math.max(1,mapH-2*pad)/mrmsKey.height);
+                        const w=Math.round(mrmsKey.width*ratio),h=Math.round(mrmsKey.height*ratio);
+                        const x=mrmsPosition.endsWith('right')?image.width-w-pad:pad;
+                        const y=mrmsPosition.startsWith('top')?Math.min(mapH-h,pad+(count>1&&mrmsPosition.endsWith('left')?50:0)):mapH-h-pad;
+                        ctx.drawImage(mrmsKey,x,y,w,h);
+                    }else ctx.drawImage(mrmsKey,Math.round((image.width-mrmsKey.width)/2),mapH+ordinaryRowH+8);
                 }
                 return c;
             });
@@ -6675,8 +6756,9 @@ if (!__MP_CHILD) {
             const labelMode=settings.legendLabelMode||'both',customLabels=settings.legendCustomLabels||{};
             const showRadarKey=settings.radarKeyEnabled!==false;
             const radarMode=settings.radarLabelMode||'both',technical=settings.technicalFooter===true,radarPosition=settings.radarPosition||'beside';
-            const cacheKey=JSON.stringify([legendPosition,settings.theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical,radarPosition]);
-            if(source.cachedPosition!==cacheKey || !source.cachedMap){source.cachedMap=spcoaV234ComposeMap(source,legendPosition,theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical,radarPosition);source.cachedPosition=cacheKey;}
+            const mrmsSettings={position:settings.mrmsPosition||'below',layout:settings.mrmsLayout||'auto',mode:settings.mrmsLabelMode||'public',size:settings.mrmsSize||'normal'};
+            const cacheKey=JSON.stringify([legendPosition,settings.theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical,radarPosition,mrmsSettings]);
+            if(source.cachedPosition!==cacheKey || !source.cachedMap){source.cachedMap=spcoaV234ComposeMap(source,legendPosition,theme,timeMode,perPanelTimes,labelMode,customLabels,showRadarKey,radarMode,technical,radarPosition,mrmsSettings);source.cachedPosition=cacheKey;}
             const map=source.cachedMap;
             if(settings.format==='map'){
                 output.width=map.width;output.height=map.height;output.getContext('2d').drawImage(map,0,0);return;
@@ -6821,7 +6903,7 @@ if (!__MP_CHILD) {
             try{
                 await Promise.all(Array.from({length:count},(_,i)=>configuredPanel(i)));
                 const windows=Array.from({length:count},(_,i)=>panels[i].frame.contentWindow);
-                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V267. Hard refresh.');
+                for(const w of windows)if(!w||['__mpGifBegin','__mpGifFinish','__mpGifSetRun','__mpGifState','__mpStudioAnimationBegin','__mpStudioAnimationSeek','__mpStudioAnimationFinish','__mpCapturePanel'].some(k=>typeof w[k]!=='function'))throw new Error('All map panels must load V268. Hard refresh.');
                 for(let i=0;i<count;i++){
                     const w=windows[i],lock={w,analysis:w.__mpGifBegin()};locks.push(lock);
                     if(drawingScope?.value==='all'&&w.__mpGetAnnotations&&w.__mpSetAnnotations){lock.drawings=w.__mpGetAnnotations();w.__mpSetAnnotations(sharedAnnotations);}
@@ -6923,7 +7005,7 @@ if (!__MP_CHILD) {
                 #spcoa-graphics-studio .gs-preview{display:flex;flex-direction:column;min-width:0;gap:10px;}
                 #spcoa-graphics-studio .gs-stage{min-height:240px;background:#07131d;border:1px solid #38566c;border-radius:6px;display:flex;align-items:center;justify-content:center;padding:4px;}
                 #spcoa-graphics-studio canvas{display:block;max-width:100%;max-height:63vh;width:auto;height:auto;object-fit:contain;}
-                #spcoa-graphics-studio canvas[hidden]{display:none;}
+                #spcoa-graphics-studio [hidden]{display:none!important;}
                 #spcoa-graphics-studio .gs-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
                 #spcoa-graphics-studio .gs-status{min-height:34px;color:#c5ddeb;overflow-wrap:anywhere;font-size:12px;}
                 @media(max-width:730px){#spcoa-graphics-studio .gs-body{grid-template-columns:1fr;}#spcoa-graphics-studio canvas{max-height:52vh;}}
@@ -6942,9 +7024,14 @@ if (!__MP_CHILD) {
                 <label>Takeaway position<select data-gs="takeawayPosition"><option value="bottom-left">Below map</option><option value="top-left">Above map</option></select></label>
                 <label>Color legend position<select data-gs="legendPosition"><option value="below">Below map</option><option value="original">Original map position</option><option value="top-left">Map top left</option><option value="top-right">Map top right</option><option value="bottom-left">Map bottom left</option><option value="bottom-right">Map bottom right</option></select></label>
                 <label>Legend label style<select data-gs="legendLabelMode"><option value="both" selected>Descriptive + numerical</option><option value="numeric">Numerical only</option><option value="public">Descriptive only</option></select></label>
-                <label class="gs-check"><input type="checkbox" data-gs="radarKeyEnabled" checked> Show radar reflectivity legend</label>
+                <label class="gs-check"><input type="checkbox" data-gs="radarKeyEnabled" checked> Show radar / MRMS legend</label>
                 <label>Radar legend position<select data-gs="radarPosition"><option value="beside" selected>Beside parameter legend</option><option value="top-left">Map top left</option><option value="top-right">Map top right</option><option value="bottom-left">Map bottom left</option><option value="bottom-right">Map bottom right</option><option value="below">Separate row below map</option></select></label>
                 <label>Radar legend labels<select data-gs="radarLabelMode"><option value="both" selected>Numerical + descriptive</option><option value="numeric">Numerical only (dBZ)</option><option value="public">Descriptive only</option></select></label>
+                <label data-gs-mrms>MRMS legend position<select data-gs="mrmsPosition"><option value="below" selected>Below map</option><option value="side-right">Right side (separate panel)</option><option value="top-left">Map top left</option><option value="top-right">Map top right</option><option value="bottom-left">Map bottom left</option><option value="bottom-right">Map bottom right</option></select></label>
+                <label data-gs-mrms>MRMS legend layout<select data-gs="mrmsLayout"><option value="auto" selected>Automatic (fits position)</option><option value="horizontal">Horizontal (four across)</option><option value="stacked">Stacked (four rows)</option></select></label>
+                <label data-gs-mrms>MRMS intensity labels<select data-gs="mrmsLabelMode"><option value="public" selected>Light / Moderate / Heavy</option><option value="numeric">Numerical only (dBZ)</option><option value="both">Descriptive + numerical</option></select></label>
+                <label data-gs-mrms>MRMS legend size<select data-gs="mrmsSize"><option value="small">Small</option><option value="normal" selected>Normal</option><option value="large">Large</option></select></label>
+                <p class="gs-note" data-gs-mrms>MRMS descriptions show relative reflectivity, not precipitation rate. A map-corner legend that conflicts with the parameter legend moves below the map.</p>
                 <p class="gs-note">Radar intensity descriptions are approximate and depend on precipitation type. High reflectivity alone does not confirm hail.</p>
                 <label class="gs-check"><input type="checkbox" data-gs="technicalFooter"> Show technical information</label>
                 <p class="gs-note">Keep off for a compact footer with observation times. Enable to identify all plotted contours, wind barbs and other technical layers. Data attribution is always retained.</p>
@@ -6981,7 +7068,7 @@ if (!__MP_CHILD) {
             const get=key=>dialog.querySelector(`[data-gs="${key}"]`);
             const canvas=get("canvas"), status=get("status");
             let source=null,busy=false,valid=false,actionBusy=false,sequence=0;
-            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition","brandUrl","brandShowTime","brandLogoMode"];
+            const keys=["title","subtitle","takeaway","format","theme","timeMode","titlePosition","subtitlePosition","takeawayPosition","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","mrmsPosition","mrmsLayout","mrmsLabelMode","mrmsSize","technicalFooter","brandEnabled","brandText","brandSub","brandStyle","brandPosition","brandUrl","brandShowTime","brandLogoMode"];
             const customLabels=Object.create(null);
             const brandKeys=['brandEnabled','brandText','brandSub','brandStyle','brandPosition','brandUrl','brandShowTime','brandLogoMode'];
             const brandBooleans=['brandEnabled','brandShowTime'];
@@ -7062,14 +7149,19 @@ if (!__MP_CHILD) {
                 get("refresh").disabled=busy||actionBusy;get("close").disabled=busy||actionBusy;
                 button.disabled=busy;
                 get("format").disabled=actionBusy;
-                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition","brandUrl","brandShowTime","brandLogoMode"].includes(key)&&!get("brandEnabled").checked);
+                for(const key of keys.filter(k=>!["format","legendPosition","legendLabelMode","radarKeyEnabled","radarLabelMode","radarPosition","mrmsPosition","mrmsLayout","mrmsLabelMode","mrmsSize","technicalFooter","theme","timeMode"].includes(k)))get(key).disabled=actionBusy||get("format").value==="map"||(["brandText","brandSub","brandStyle","brandPosition","brandUrl","brandShowTime","brandLogoMode"].includes(key)&&!get("brandEnabled").checked);
                 const bar=["header","footer"].includes(get("brandStyle").value), canBrand=!actionBusy&&get("format").value!=="map"&&get("brandEnabled").checked;
                 get("brandPosition").disabled=!canBrand||bar;get("brandUrl").disabled=!canBrand||!bar;get("brandShowTime").disabled=!canBrand||get("brandStyle").value!=="footer";
                 get("brandLogoMode").disabled=!canBrand||!bar;
                 const custom=get("brandLogoMode").value==='custom';
                 for(let i=1;i<=2;i++){const input=get("brandLogo"+i),clear=get("brandClear"+i);input.disabled=!canBrand||!bar||!!logoLoading||!custom;clear.disabled=!canBrand||!bar||!!logoLoading||!custom||!brandImages[i-1];input.closest('label').hidden=!custom;clear.hidden=!custom;}
                 for(const key of ["legendPosition","radarKeyEnabled","technicalFooter","theme","timeMode"])get(key).disabled=actionBusy;
-                get('radarLabelMode').disabled=get('radarPosition').disabled=actionBusy||!get('radarKeyEnabled').checked;
+                const hasMRMS=source?.panels.some(p=>!!p.mrmsLegendSpec),hasRegularRadar=source?.panels.some(p=>!!p.radarLegendSpec);
+                const radarDisabled=actionBusy||!get('radarKeyEnabled').checked;
+                get('radarLabelMode').disabled=get('radarPosition').disabled=radarDisabled;
+                for(const k of ['radarLabelMode','radarPosition'])get(k).closest('label').hidden=!!hasMRMS&&!hasRegularRadar;
+                for(const el of dialog.querySelectorAll('[data-gs-mrms]'))el.hidden=!hasMRMS;
+                for(const k of ['mrmsPosition','mrmsLayout','mrmsLabelMode','mrmsSize'])get(k).disabled=radarDisabled||!hasMRMS;
                 const disabled=actionBusy||get('legendPosition').value==='original';
                 get('legendLabelMode').disabled=disabled;
                 get('legendCustomField').disabled=disabled||get('legendLabelMode').value==='numeric'||!selectedLegend();
@@ -28155,7 +28247,7 @@ async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0, options = {})
         if(layer===spcoaRadarAboveFillCanvas || layer===spcoaPolarCanvas)ctx.restore();
     }
     spcoaDrawSatelliteExportAttribution(ctx, outW, mapH, mapY);
-    spcoaPolarDrawExportLegend(ctx,outW,mapH,mapY);
+    if(!options.studio)spcoaPolarDrawExportLegend(ctx,outW,mapH,mapY);
 }
 
 /* V153 — Restore the selected satellite PRODUCT NAME in PNG/video footers,
@@ -29583,7 +29675,8 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             const footerItems=spcoaPlanExportFooter(outW,{style:"panel",scale:captureScale}).rows.flatMap(r=>r.entries.map(({text,color})=>({text,color})));
             return {png:out.toDataURL("image/png"),mapH,legendPng:studioLegend?.toDataURL("image/png")||null,legendSpec,legendX,legendY,
                 analysisIso,footerItems,observationItems:spcoaConciseObservationFooterItems(),radarLegend:spcoaReadRadarPrefs().enabled&&spcoaReadRadarPrefs().mode==="mrms_polar",
-                radarLegendSpec:map.getLayer(SPCOA_RADAR_LAYER_ID)?spcoaV240RadarLegendSpec(spcoaReadRadarPrefs(),spcoaRadarActiveKey):null};
+                radarLegendSpec:map.getLayer(SPCOA_RADAR_LAYER_ID)?spcoaV240RadarLegendSpec(spcoaReadRadarPrefs(),spcoaRadarActiveKey):null,
+                mrmsLegendSpec:spcoaPolarSourceReady()?{rainMin:Number(spcoaPolarManifest?.rain_min_dbz??5),categories:SPCOA_POLAR_CATEGORIES.map(category=>({key:category.key,label:category.label,stops:SPCOA_POLAR_COLORS[category.key].map(stop=>[...stop])}))}:null};
         }
         return out.toDataURL("image/png");
     };
