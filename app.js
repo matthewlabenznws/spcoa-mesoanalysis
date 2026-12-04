@@ -1,3 +1,4 @@
+/* V277: hold the previous complete SPCOA numerical frame during hourly playback; reveal all new layers together and warm the next hour, including loop wrap. */
 /* V276: higher-resolution radar MP4 capture, adaptive bitrate and encoder fallback; improve high-quality Studio and model video capture. */
 /* V275: path-local contour gaps sized to adaptive labels; no erasing adjacent contours. */
 /* V274: adaptive one-label-per-visible-contour placement; size follows actual stroke width. */
@@ -520,7 +521,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V276"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V277"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -9616,6 +9617,9 @@ for (const [field,palette] of Object.entries(SPCOA_NOTEBOOK_CONTOUR_PALETTES)) {
 let currentRun = null;
 
 let currentAnalysisTime = null;
+// During a playback transition, the displayed hour remains the previous
+// completed hour until the new numerical canvases are ready to reveal.
+let spcoaV277PreviousDisplay = null;
 
 /* =========================================================================================
    TIMELINE / ANIMATION STATE
@@ -9702,6 +9706,7 @@ function spcoaV120MissingMetadata() {
     return [...fields,...vectors,...contours];
 }
 function spcoaV120UpdateStatus() {
+    if (spcoaV277PreviousDisplay) return;
     const root=document.getElementById('spcoa-v120-data-status');
     if (!root || !currentRun) return;
     const label=spcoaV120RunLabel(currentRun);
@@ -12010,6 +12015,7 @@ function fitActiveLayersStrip() {
 }
 
 function updateActiveLayersStrip() {
+    if (spcoaV277PreviousDisplay) return;
     window.__spcoaV221RefreshActive?.();
 
     if (!activeLayersText) {
@@ -15917,10 +15923,20 @@ function resetNumericalCanvasTransforms() {
    ========================================================================================= */
 let numericalHoldovers = [];
 let numericalHoldoverId = 0;
-
-function beginNumericalHoldover() {
+const spcoaV277HiddenSources = new Map();
+function spcoaV277HideWorkingLayers() {
+    for (const source of spcoaFrameLayers()) {
+        if (!source || spcoaV277HiddenSources.has(source)) continue;
+        spcoaV277HiddenSources.set(source,source.style.visibility);
+        source.style.visibility = 'hidden';
+    }
+}
+function beginNumericalHoldover(exclusive = false) {
     // An in-flight redraw might still be active; reuse its visible snapshots.
-    if (numericalHoldovers.length) return ++numericalHoldoverId;
+    if (numericalHoldovers.length) {
+        if (exclusive) spcoaV277HideWorkingLayers();
+        return ++numericalHoldoverId;
+    }
 
     const sources = [weatherCanvas, vectorCanvas, contourCanvas, contourLabelCanvas];
     for (const source of sources) {
@@ -15935,6 +15951,8 @@ function beginNumericalHoldover() {
         ghost.style.width = source.style.width || "100%";
         ghost.style.height = source.style.height || "100%";
         ghost.style.pointerEvents = "none";
+        ghost.style.visibility = "visible";
+        ghost.setAttribute('aria-hidden','true');
         ghost.style.zIndex = window.getComputedStyle(source).zIndex;
         ghost.style.transformOrigin = source.style.transformOrigin || "0 0";
         ghost.style.transform = source.style.transform || "none";
@@ -15943,12 +15961,21 @@ function beginNumericalHoldover() {
         source.insertAdjacentElement("afterend", ghost);
         numericalHoldovers.push(ghost);
     }
+    // Transparent snapshots cannot conceal new lines or fills underneath.
+    // Hide the working canvases while the previous frame is displayed.
+    if (exclusive && numericalHoldovers.length) spcoaV277HideWorkingLayers();
     return ++numericalHoldoverId;
 }
 
 function finishNumericalHoldover(token) {
     if (token !== numericalHoldoverId) return;
-    for (const ghost of numericalHoldovers) ghost.remove();
+    // These changes are synchronous: the browser paints the replacement
+    // layers together, rather than revealing them one at a time.
+    for (const [source,visibility] of spcoaV277HiddenSources) source.style.visibility=visibility;
+    spcoaV277HiddenSources.clear();
+    for (const ghost of numericalHoldovers) {
+        ghost.remove();ghost.width=0;ghost.height=0;
+    }
     numericalHoldovers = [];
 }
 
@@ -16147,7 +16174,7 @@ function ensureGifProductsAvailable() {
     }
 }
 
-async function applyRun(runItem, { render = true, preload = true, scrub = false } = {}) {
+async function applyRun(runItem, { render = true, preload = true, scrub = false, playback = false } = {}) {
     if (!runItem || !runItem.run || timelineState.switching) return false;
     if (runItem.run === currentRun && runMetadata) {
         updateTimelineUi();
@@ -16159,6 +16186,7 @@ async function applyRun(runItem, { render = true, preload = true, scrub = false 
     spcoaAdjacentPreloadToken++; // invalidate old idle warmups immediately
     spcoaCancelObsoleteTileRequests(runItem.run);
     if (statusElement) statusElement.textContent = `Loading ${runItem.run}...`;
+    let playbackHoldover = null;
     try {
         const metadataStart=__MP_PARAMS.get('perf')==='1'?performance.now():0;
         const bundle = await loadRunMetadata(runItem.run);
@@ -16168,12 +16196,20 @@ async function applyRun(runItem, { render = true, preload = true, scrub = false 
         // frame that is already obsolete. The scrub queue will load the latest.
         if (scrub && timelineScrubPendingRun &&
             timelineScrubPendingRun.run !== runItem.run) return false;
+        if (playback && render && !scrub && capturedCamera && currentRun &&
+            spcoaV120RenderedRun===currentRun && !window.__spcoaGifExporting) {
+            playbackHoldover=beginNumericalHoldover(true);
+            if(numericalHoldovers.length)
+                spcoaV277PreviousDisplay={run:currentRun,time:currentAnalysisTime};
+        }
         invalidateNumericalRenders();
         currentRun = runItem.run;
         spcoaV120UpdateStatus();
         currentAnalysisTime = runItem.analysis_time || bundle.metadata.analysis_time || runIdToIso(runItem.run);
-        void refreshSurfaceObsForRun();
-        void refreshHodographsForRun();
+        if (!spcoaV277PreviousDisplay) {
+            void refreshSurfaceObsForRun();
+            void refreshHodographsForRun();
+        }
         runMetadata = bundle.metadata;
         fieldMetadata = {...bundle.fields};
         for (const key of Object.keys(SPCOA_CHANGE_FIELDS)) {
@@ -16185,9 +16221,11 @@ async function applyRun(runItem, { render = true, preload = true, scrub = false 
             contourMetadata[key] = {type:"scalar_contour", derived:true,
                 encoding:SPCOA_CHANGE_ENCODING, display:{type:"contour", color_scheme:"spcoa_change"}};
         }
-        if (typeof spcoaSndRefreshForRun === 'function') spcoaSndRefreshForRun();
-        if (runIdElement) runIdElement.textContent = currentRun;
-        if (analysisTimeElement) analysisTimeElement.textContent = formatAnalysisTime(currentAnalysisTime);
+        if (!spcoaV277PreviousDisplay) {
+            if (typeof spcoaSndRefreshForRun === 'function') spcoaSndRefreshForRun();
+            if (runIdElement) runIdElement.textContent = currentRun;
+            if (analysisTimeElement) analysisTimeElement.textContent = formatAnalysisTime(currentAnalysisTime);
+        }
         const windowRuns = filteredTimelineRuns();
         timelineState.currentIndex = windowRuns.findIndex(item => item.run === currentRun);
         timelineState.isLive = currentRun === timelineState.latestRun;
@@ -16200,7 +16238,27 @@ async function applyRun(runItem, { render = true, preload = true, scrub = false 
                 // The next pointer position can start loading while this
                 // frame paints; render generations discard obsolete work.
                 void renderAll().catch(error=>console.warn('SPCOA scrub preview:',error));
-            } else await renderAll();
+            } else {
+                let complete=await renderAll();
+                // A style change may supersede a render mid-flight. Retry
+                // once if this transition still owns the display holdover.
+                if (playbackHoldover!==null && !complete &&
+                    playbackHoldover===numericalHoldoverId && !map.isMoving())
+                    complete=await renderAll();
+                if (playbackHoldover!==null && !complete &&
+                    playbackHoldover===numericalHoldoverId)
+                    throw new Error('Analysis redraw interrupted; playback paused.');
+            }
+        }
+        if (playbackHoldover!==null) {
+            finishNumericalHoldover(playbackHoldover);
+            spcoaV277PreviousDisplay=null;
+            // Publish the selected time only as the completed frame is shown.
+            if (runIdElement) runIdElement.textContent=currentRun;
+            if (analysisTimeElement) analysisTimeElement.textContent=formatAnalysisTime(currentAnalysisTime);
+            updateTimelineUi();updateLegend();updateActiveLayersStrip();
+            void refreshSurfaceObsForRun();void refreshHodographsForRun();
+            if(typeof spcoaSndRefreshForRun==='function')spcoaSndRefreshForRun();
         }
         if (statusElement) statusElement.textContent = `Loaded ${currentRun}`;
         spcoaV120RenderedRun=currentRun;
@@ -16209,9 +16267,21 @@ async function applyRun(runItem, { render = true, preload = true, scrub = false 
         return true;
     } catch (error) {
         console.error(`Failed to load run ${runItem.run}:`, error);
+        if (playback) setPlaying(false);
         if (statusElement) statusElement.textContent = `Could not load ${runItem.run}`;
         return false;
     } finally {
+        if(playbackHoldover!==null) {
+            // Always release our own holdover on failure or cancellation.
+            // A newer camera redraw retains ownership of its snapshots.
+            finishNumericalHoldover(playbackHoldover);
+            if(spcoaV277PreviousDisplay) {
+                spcoaV277PreviousDisplay=null;
+                if(runIdElement)runIdElement.textContent=currentRun;
+                if(analysisTimeElement)analysisTimeElement.textContent=formatAnalysisTime(currentAnalysisTime);
+                updateTimelineUi();updateActiveLayersStrip();
+            }
+        }
         timelineState.switching = false;
         spcoaV120UpdateStatus();
         if (timelineState.playing) scheduleNextPlaybackFrame();
@@ -16241,9 +16311,10 @@ async function loadLatestRun() {
 
 function updateTimelineUi() {
     const runs = filteredTimelineRuns();
-    const index = Math.max(0, runs.findIndex(item => item.run === currentRun));
+    const displayedRun=spcoaV277PreviousDisplay?.run || currentRun;
+    const index = Math.max(0, runs.findIndex(item => item.run === displayedRun));
     timelineState.currentIndex = runs.length ? index : -1;
-    timelineState.isLive = currentRun === timelineState.latestRun;
+    timelineState.isLive = displayedRun === timelineState.latestRun;
     if (timelineSlider) {
         timelineSlider.min = "0";
         timelineSlider.max = String(Math.max(0, runs.length - 1));
@@ -16262,11 +16333,11 @@ function updateTimelineUi() {
         timelinePlayButton.title = timelineState.playing ? "Pause animation" : "Play animation";
     }
     if (timelineSpeedLabel) timelineSpeedLabel.textContent = `${timelineState.playbackSpeed.toFixed(timelineState.playbackSpeed % 1 ? 2 : 1)}×`;
-    if (timelineTimeLabel) timelineTimeLabel.textContent = formatTimelineUtc(currentAnalysisTime);
+    if (timelineTimeLabel) timelineTimeLabel.textContent = formatTimelineUtc(spcoaV277PreviousDisplay?.time || currentAnalysisTime);
     if (timelineLoopToggle) timelineLoopToggle.checked = timelineState.looping;
     if (timelineLiveButton) timelineLiveButton.classList.toggle("active", timelineState.isLive);
     if (timelineHistorySelect) timelineHistorySelect.value = String(timelineState.historyHours);
-    if (__MP_CHILD && spcoaGoesSelected() && spcoaReadGoesPrefs().timeMode === "analysis") {
+    if (!spcoaV277PreviousDisplay && __MP_CHILD && spcoaGoesSelected() && spcoaReadGoesPrefs().timeMode === "analysis") {
         const key=String(currentAnalysisTime||"");
         if (spcoaGoesLastAnalysis!==key) { spcoaGoesLastAnalysis=key; spcoaGoesSchedule(120); }
     }
@@ -16299,12 +16370,17 @@ function setPlaying(value) {
     timelineState.playing = Boolean(value);
     stopPlaybackTimer();
     updateTimelineUi();
-    if (timelineState.playing) scheduleNextPlaybackFrame();
+    if (timelineState.playing) {
+        scheduleAdjacentPreload();
+        scheduleNextPlaybackFrame();
+    }
 }
 
 async function advanceTimeline(direction, fromPlayback = false) {
     const runs = filteredTimelineRuns();
     if (!runs.length || timelineState.switching) return;
+    // Avoid starting an hour transition in the middle of a pan/zoom.
+    if(fromPlayback && map.isMoving()) {scheduleNextPlaybackFrame();return;}
     let index = runs.findIndex(item => item.run === currentRun);
     if (index < 0) index = runs.length - 1;
     let next = index + direction;
@@ -16317,7 +16393,7 @@ async function advanceTimeline(direction, fromPlayback = false) {
         setPlaying(false);
         timelineState.pendingLiveSwitch = false;
     }
-    await applyRun(runs[next]);
+    await applyRun(runs[next],{playback:fromPlayback});
 }
 
 function selectedProductKeys() {
@@ -16359,8 +16435,12 @@ async function preloadRunProducts(runItem,token=spcoaAdjacentPreloadToken) {
             jobs.push(loadScalarTile(f,z,t.x,t.y,run,7));
         for (const f of products.vectors) for (const t of coordinates)
             jobs.push(loadVectorTile(f,z,t.x,t.y,run,7));
-        for (const f of products.contours) for (const t of coordinates)
-            jobs.push(loadContourTile(f,z,t.x,t.y,run,7));
+        for (const f of products.contours) for (const t of coordinates) {
+            const source=SPCOA_NOTEBOOK_CONTOUR_SOURCES[f];
+            jobs.push(source?.kind==='scalar' ? loadScalarTile(source.field,z,t.x,t.y,run,7) :
+                source?.kind==='vector' ? loadVectorTile(source.field,z,t.x,t.y,run,7) :
+                loadContourTile(f,z,t.x,t.y,run,7));
+        }
         await Promise.allSettled(jobs);
     } catch(error) {console.debug('SPCOA adjacent warmup:',run,error);}
 }
@@ -16370,7 +16450,7 @@ function scheduleAdjacentPreload() {
     const index=runs.findIndex(item=>item.run===currentRun);
     if (index<0) return;
     const candidates=timelineState.playing
-        ? [runs[index+1],runs[index-1]]
+        ? [runs[index+1] || (timelineState.looping ? runs[0] : null)]
         : [runs[index+1],runs[index-1]];
     const startPreload=()=>{
         if (token!==spcoaAdjacentPreloadToken || document.hidden ||
@@ -16385,7 +16465,10 @@ function scheduleAdjacentPreload() {
             }
         })();
     };
-    if ('requestIdleCallback' in window)
+    // Playback has a known next frame; use the display dwell time now,
+    // rather than spending most of it waiting for an idle callback.
+    if(timelineState.playing) setTimeout(startPreload,0);
+    else if ('requestIdleCallback' in window)
         window.requestIdleCallback(startPreload,{timeout:650});
     else setTimeout(startPreload,180);
 }
@@ -19054,6 +19137,7 @@ function spcoaFillReadyForExport() {
         matchesNumericalCamera(done.camera));
 }
 async function spcoaEnsureExportFillReady() {
+    if(spcoaV277PreviousDisplay)throw new Error('SPCOA hour is switching. Pause playback and allow the current frame to finish before exporting.');
     if (spcoaFillReadyForExport()) return;
     // The previous render may still be working when Satellite was selected.
     // Await an accurate, final render before compositing the base and layers.
@@ -24630,6 +24714,7 @@ function renderCursorSamples(rows, event) {
 }
 
 async function updateCursor(event, force = false) {
+    if(spcoaV277PreviousDisplay)return;
 
     if (!cursorSampleEnabled || (spcoaCursorPinned && !force)) return;
 
@@ -24925,7 +25010,7 @@ async function renderAll() {
     if (spcoaUseRenderedFrame(frameKey)) {
         renderGeography();
         captureCanvasCamera(renderingCamera);
-        return;
+        return true;
     }
 
 
@@ -24951,7 +25036,7 @@ async function renderAll() {
         expectedGenerations[0]===scalarRenderGeneration &&
         expectedGenerations[1]===vectorRenderGeneration &&
         expectedGenerations[2]===contourRenderGeneration;
-    if (!renderStillCurrent) return;
+    if (!renderStillCurrent) return false;
 
 
     /*
@@ -24966,6 +25051,7 @@ async function renderAll() {
     // Completed numerical layers are kept independently of the MapLibre base
     // map, so revisiting an exact view skips pixel shading/contour recomputation.
     spcoaRememberRenderedFrame(frameKey);
+    return true;
 
 }
 
