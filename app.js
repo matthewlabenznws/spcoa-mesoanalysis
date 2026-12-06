@@ -1,3 +1,5 @@
+/* V279: front symbols follow the same smoothed centerline as the stroke in Active Panel and All Panels. */
+/* V278: draw annotations above numerical contour labels in the live view and shared PNG/MP4 export compositor. Preserve annotation opacity and numerical layer ordering. */
 /* V277: hold the previous complete SPCOA numerical frame during hourly playback; reveal all new layers together and warm the next hour, including loop wrap. */
 /* V276: higher-resolution radar MP4 capture, adaptive bitrate and encoder fallback; improve high-quality Studio and model video capture. */
 /* V275: path-local contour gaps sized to adaptive labels; no erasing adjacent contours. */
@@ -516,12 +518,58 @@ function spcoaInstallHostVectorColors() {
     }
 }
 
+/* V279: use the same smoothed, directed centerline for front strokes and
+ * symbols in the host and child. Screen +y is down: (-dy, dx) is right. */
+function spcoaV279FrontGeometry(points, spacing) {
+    if (points.length < 2) return {path: points, marks: []};
+    const path = [{x: points[0].x, y: points[0].y}];
+    const push = (x,y) => {
+        const last=path[path.length-1];
+        if (Math.hypot(x-last.x,y-last.y)>1e-6) path.push({x,y});
+    };
+    // Flatten the very same midpoint quadratic curve used by drawSmoothPath.
+    // Use a small screen-space step so the mark tangent follows the curve.
+    for (let i=1; i<points.length-1; i++) {
+        const a=path[path.length-1], b=points[i], next=points[i+1];
+        const c={x:(b.x+next.x)/2,y:(b.y+next.y)/2};
+        const n=Math.max(1,Math.min(128,Math.ceil((Math.hypot(b.x-a.x,b.y-a.y)+Math.hypot(c.x-b.x,c.y-b.y))/2)));
+        for(let j=1;j<=n;j++) {
+            const t=j/n,u=1-t;
+            push(u*u*a.x+2*u*t*b.x+t*t*c.x,u*u*a.y+2*u*t*b.y+t*t*c.y);
+        }
+    }
+    const end=points[points.length-1];push(end.x,end.y);
+    const distances=[0];
+    for(let i=1;i<path.length;i++) distances.push(distances[i-1]+Math.hypot(path[i].x-path[i-1].x,path[i].y-path[i-1].y));
+    const total=distances[distances.length-1];
+    if(!total||!(spacing>0))return {path,marks:[]};
+    function at(d) {
+        d=Math.max(0,Math.min(total,d));
+        let lo=1,hi=path.length-1;
+        while(lo<hi){const mid=(lo+hi)>>1;if(distances[mid]<d)lo=mid+1;else hi=mid;}
+        const a=path[lo-1],b=path[lo],t=(d-distances[lo-1])/(distances[lo]-distances[lo-1]);
+        return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
+    }
+    const marks=[];
+    for(let d=spacing*.65;d<=total;d+=spacing){
+        const p=at(d),a=at(d-1),b=at(d+1);
+        if(Math.hypot(b.x-a.x,b.y-a.y)>1e-6)marks.push({...p,angle:Math.atan2(b.y-a.y,b.x-a.x)});
+    }
+    return {path,marks};
+}
+function spcoaV279StrokeFront(ctx,path){
+    if(path.length<2)return;
+    ctx.beginPath();ctx.moveTo(path[0].x,path[0].y);
+    for(let i=1;i<path.length;i++)ctx.lineTo(path[i].x,path[i].y);
+    ctx.stroke();
+}
+
 const __MP_PARAMS = new URLSearchParams(window.location.search);
 const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V277"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V279"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -5315,9 +5363,10 @@ if (!__MP_CHILD) {
             if (!style || pts.length<2){sharedCtx.restore();return;}
             sharedCtx.strokeStyle=style.line; sharedCtx.lineWidth=style.width;
             sharedCtx.setLineDash(annotation.type==="trough"?[11,8]:[]);
-            sharedSmoothPath(sharedCtx,pts); sharedCtx.stroke(); sharedCtx.setLineDash([]);
+            const geometry=spcoaV279FrontGeometry(pts,style.spacing);
+            spcoaV279StrokeFront(sharedCtx,geometry.path); sharedCtx.setLineDash([]);
             if(annotation.type!=="trough"){
-                sharedResample(pts,style.spacing).forEach((m,k)=>{
+                geometry.marks.forEach((m,k)=>{
                     // V224: screen coordinates are y-down; +1 is the right-hand normal.
                     if(annotation.type==="cold") sharedTriangle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#0047ff");
                     else if(annotation.type==="warm") sharedSemicircle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#ed1010");
@@ -10440,12 +10489,12 @@ geographyCanvas.style.zIndex =
     "5";
 
 // Same numeric z-index as vectors but later in the DOM: city names are above
-// barbs while annotationCanvas (z=8) and contour labels (z=9) stay above cities.
+// barbs while contour labels (z=9) and annotationCanvas (z=10) stay above cities.
 cityLabelCanvas.style.zIndex = "7";
 
 // Draw all contour numbers (including heights and MSLP) above barbs,
-// CWA/state/county boundaries, cities, and map annotations.
-// Keep the legend (z=10) and cursor (z=16) above these labels.
+// CWA/state/county boundaries and cities, but below map annotations.
+// Keep annotations and legend (z=10) and cursor (z=16) above these labels.
 contourLabelCanvas.style.zIndex =
     "9";
 
@@ -27563,6 +27612,8 @@ window.addEventListener("resize", () => {
    ========================================================================================= */
 
 const annotationCanvas = document.getElementById("annotation-canvas");
+// V278: annotations above numerical labels (z=9), below the later DOM legend (z=10).
+if (annotationCanvas) annotationCanvas.style.zIndex = "10";
 const annotationCtx = annotationCanvas ? annotationCanvas.getContext("2d") : null;
 const drawingToolbar = document.getElementById("drawing-toolbar");
 const drawColorInput = document.getElementById("draw-color");
@@ -27780,11 +27831,11 @@ function renderFront(annotation, points) {
     annotationCtx.strokeStyle = style.line;
     annotationCtx.lineWidth = style.width;
     annotationCtx.setLineDash(annotation.type === "trough" ? [11, 8] : []);
-    drawSmoothPath(annotationCtx, points);
-    annotationCtx.stroke();
+    const geometry = spcoaV279FrontGeometry(points, style.spacing);
+    spcoaV279StrokeFront(annotationCtx, geometry.path);
     annotationCtx.setLineDash([]);
     if (annotation.type === "trough") { annotationCtx.restore(); return; }
-    const marks = resamplePolyline(points, style.spacing);
+    const marks = geometry.marks;
     marks.forEach((mark, index) => {
         if (annotation.type === "cold") {
             // V224: right-hand normal of the direction of drawing.
@@ -28411,7 +28462,7 @@ async function spcoaDrawExportMapLayers(ctx, outW, mapH, mapY = 0, options = {})
         // numerical contours, including when saving PNG/MP4 radar animations.
         geographyCanvas, contourCanvas, vectorCanvas,
         cityLabelCanvas, hodographCanvas, stationObsCanvas,
-        annotationCanvas, contourLabelCanvas
+        contourLabelCanvas, annotationCanvas
     ].filter(Boolean);
     for (const layer of layers) {
         if(layer===spcoaRadarAboveFillCanvas || layer===spcoaPolarCanvas){
