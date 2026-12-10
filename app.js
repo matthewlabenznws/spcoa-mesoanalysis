@@ -1,3 +1,4 @@
+/* V283: independent geographic boundary styling, DSS city display, city appearance and priority names. */
 /* V282: normalize named and short-hex default contour colors so MSLP and heights expose their color controls. V281 single-color restriction and V280 front geometry retained. */
 /* V279: front symbols follow the same smoothed centerline as the stroke in Active Panel and All Panels. */
 /* V278: draw annotations above numerical contour labels in the live view and shared PNG/MP4 export compositor. Preserve annotation opacity and numerical layer ordering. */
@@ -576,7 +577,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V282"; // Single-color contour controls accept backend named colors
+const SPCOA_VIEWER_BUILD = "V283"; // Adjustable boundaries and DSS city styling
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -786,6 +787,96 @@ function installSpcoaCityControls() {
     options.append(line,density,ends,status);
     (row || toggle).insertAdjacentElement("afterend", options);
     updateSpcoaDensityUi();
+}
+
+
+// V283: map appearance shared by host and child controls. Each child maintains
+// its own live appearance; persistence is a browser-wide starting preference.
+const SPCOA_V283_KEY = "spcoa_map_appearance_v283";
+const SPCOA_V283_DEFAULTS = Object.freeze({countyWidth:.75,stateWidth:1.75,cwaWidth:2,
+    countyColor:"#2d2d2d",stateColor:"#000000",cityMode:"analysis",cityScale:1,
+    cityColor:"#fafafa",cityHaloColor:"#0f172a",cityHalo:3,cityDots:"auto",priority:""});
+const SPCOA_V283_FIELDS = Object.freeze([
+    ["countyWidth","County width","range",.25,5,.25],
+    ["countyColor","County color","color"],
+    ["stateWidth","State width","range",.25,5,.25],
+    ["stateColor","State color","color"],
+    ["cwaWidth","CWA width","range",.25,5,.25],
+    ["cityMode","City display","select",[["analysis","Analysis"],["dss","DSS / Partner graphics"],["priority","Priority cities only"]]],
+    ["cityScale","Label size","range",.75,1.75,.05],
+    ["cityColor","Label color","color"],
+    ["cityHaloColor","Halo color","color"],
+    ["cityHalo","Halo width","range",0,6,.5],
+    ["cityDots","Location dots","select",[["auto","Auto (DSS)"],["on","On"],["off","Off"]]],
+    ["priority","Priority cities","text"]
+]);
+function spcoaV283Clean(key,value){
+    const f=SPCOA_V283_FIELDS.find(x=>x[0]===key),d=SPCOA_V283_DEFAULTS[key];
+    if(!f)return undefined;
+    if(f[2]==="range")return value!==null&&value!==""&&Number.isFinite(Number(value))?Math.max(f[3],Math.min(f[4],Number(value))):d;
+    if(f[2]==="color")return /^#[0-9a-f]{6}$/i.test(String(value||""))?String(value).toLowerCase():d;
+    if(f[2]==="select")return f[3].some(x=>x[0]===value)?value:d;
+    return String(value??"").slice(0,800);
+}
+function spcoaV283Read(){
+    let p={};try{p=JSON.parse(localStorage.getItem(SPCOA_V283_KEY))||{};}catch(_){}
+    return Object.fromEntries(SPCOA_V283_FIELDS.map(([k])=>[k,spcoaV283Clean(k,p[k])]));
+}
+function spcoaV283Save(key,value){
+    try{const p=spcoaV283Read();p[key]=spcoaV283Clean(key,value);localStorage.setItem(SPCOA_V283_KEY,JSON.stringify(p));}catch(_){}
+}
+function spcoaV283Id(key){return "spcoa-v283-"+key;}
+function spcoaV283UpdateReadouts(root=document){
+    for(const [key,,kind] of SPCOA_V283_FIELDS){
+        if(kind!=="range")continue;
+        const el=root.getElementById(spcoaV283Id(key)),out=root.getElementById(spcoaV283Id(key)+"-value");
+        if(el&&out)out.textContent=Number(el.value).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+(key==="cityScale"?"×":" px");
+    }
+}
+function installSpcoaV283Appearance(){
+    const city=document.getElementById("cities-toggle"),options=document.getElementById("spcoa-city-options");
+    if(!city||!options||document.getElementById("spcoa-v283-boundaries"))return;
+    const p=spcoaV283Read();
+    const panel=document.createElement("div");panel.id="spcoa-v283-boundaries";
+    panel.style.cssText="margin:6px 0;padding:8px;border:1px solid #355269;border-radius:5px;background:#102638;color:#d1e5f0;font:11px Inter,Arial,sans-serif;";
+    const heading=document.createElement("strong");heading.textContent="Boundary appearance";panel.append(heading);
+    const cityHeading=document.createElement("strong");cityHeading.textContent="City appearance / DSS";cityHeading.style.display="block";cityHeading.style.marginTop="8px";options.append(cityHeading);
+    for(const [key,label,kind,a,b,step] of SPCOA_V283_FIELDS){
+        const target=key.startsWith("city")||key==="priority"?options:panel;
+        const row=document.createElement("label");row.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;flex-wrap:wrap;";
+        row.append(document.createTextNode(label));
+        const input=document.createElement(kind==="select"?"select":"input");input.id=spcoaV283Id(key);input.setAttribute("aria-label",label);
+        if(kind==="select"){for(const [v,t] of a)input.add(new Option(t,v));input.style.maxWidth="100%";}
+        else{input.type=kind;if(kind==="range"){input.min=a;input.max=b;input.step=step;input.style.cssText="flex:1;min-width:60px;width:90px;";}
+            if(kind==="color")input.style.cssText="width:30px;height:22px;padding:0;border:0;background:transparent;";
+            if(kind==="text"){input.maxLength=800;input.placeholder="Hyannis NE; Arthur NE";input.style.cssText="width:100%;box-sizing:border-box;";}}
+        input.value=String(p[key]);row.append(input);
+        if(kind==="range"){const out=document.createElement("span");out.id=input.id+"-value";out.style.minWidth="40px";row.append(out);}
+        target.append(row);
+    }
+    const hint=document.createElement("div");hint.style.cssText="margin-top:5px;color:#9eb4c2;font-size:10px;";hint.textContent="Separate priority names with semicolons. Add a state abbreviation to disambiguate (e.g. Arthur NE). Priority names are still subject to map bounds and collisions.";options.append(hint);
+    if(!document.getElementById("city-cwa-filter")){
+        const row=document.createElement("label");row.style.cssText="display:flex;align-items:center;gap:5px;margin-top:6px;";row.textContent="City area";
+        const el=document.createElement("select");el.id="city-cwa-filter";el.style.cssText="min-width:0;flex:1;";el.add(new Option("All visible places","ALL"));el.add(new Option("Follow selected CWA",SPCOA_CITY_FOLLOW_BORDER));el.value=readSpcoaCityFilter();if(!el.value)el.value="ALL";row.append(el);options.append(row);
+    }
+    (city.closest("label")||city).insertAdjacentElement("beforebegin",panel);
+    // Existing CWA color control remains in its original place. The new CWA
+    // width slider replaces the legacy width dropdown without changing its ID.
+    const old=document.getElementById("cwa-border-width");if(old){old.style.display="none";old.setAttribute("aria-hidden","true");old.tabIndex=-1;}
+    spcoaV283UpdateReadouts();
+}
+function spcoaV283PriorityTokens(value){
+    return new Set(String(value||"").toLowerCase().split(/[;\n,]+/).map(v=>v.trim().replace(/\s+/g," ")).filter(Boolean));
+}
+function spcoaV283PriorityMatch(feature,tokens){
+    if(!tokens.size)return false;
+    const state=getCityStateFP(feature),abbr=Object.keys(SPCOA_CITY_STATE_ABBREVIATION_FIPS).find(k=>SPCOA_CITY_STATE_ABBREVIATION_FIPS[k]===state)?.toLowerCase();
+    return [getCityName(feature),getCityDisplayName(feature)].some(n=>{const name=String(n||"").trim().toLowerCase();return tokens.has(name)||(abbr&&tokens.has(name+" "+abbr));});
+}
+// Do not infer county-seat status from population, city class, or largestOf.
+function spcoaV283IsCountySeat(feature){
+    const p=feature?.properties||{};
+    return [p.county_seat,p.countySeat,p.is_county_seat,p.IS_COUNTY_SEAT].some(v=>v===true||v===1||/^(yes|true|1)$/i.test(String(v||"")));
 }
 
 function readSpcoaCwaBorderColor() {
@@ -4907,6 +4998,7 @@ if (!__MP_CHILD) {
         const sidebar = document.getElementById("sidebar");
         installSpcoaRoadControls();
         installSpcoaCityControls();
+        installSpcoaV283Appearance();
         spcoaInstallHostVectorColors();
         installSpcoaCompositeContourToggles();
         // V172: host must create the same notebook checkboxes as the child.
@@ -5846,11 +5938,12 @@ if (!__MP_CHILD) {
                 const child = d.getElementById(host.id);
                 if (!child) return;
                 if ((host.id === "cwa-border-color" || host.id === "city-density" ||
-                    host.dataset.spcoaWindBarbSize === "1" || host.id.startsWith("roads-color-")) &&
+                    host.dataset.spcoaWindBarbSize === "1" || host.id.startsWith("roads-color-") || host.id.startsWith("spcoa-v283-")) &&
                     document.activeElement === host) return;
                 if (host.type === "checkbox" || host.type === "radio") host.checked = child.checked;
                 else host.value = child.value;
             });
+            spcoaV283UpdateReadouts();
             document.querySelectorAll("#sidebar .field-choice").forEach(host => {
                 const field = host.dataset.field;
                 const child = Array.from(d.querySelectorAll(".field-choice")).find(el => el.dataset.field === field);
@@ -6002,6 +6095,12 @@ if (!__MP_CHILD) {
                 for (const i of parameterTargets()) dispatchChildValue(el, i, "input");
                 return;
             }
+            if (el.id.startsWith("spcoa-v283-") && el.type !== "text") {
+                spcoaV283UpdateReadouts();
+                spcoaV283Save(el.id.slice("spcoa-v283-".length),el.value);
+                for (const i of parameterTargets()) dispatchChildValue(el, i, "input");
+                return;
+            }
             if (el.id.startsWith("roads-color-")) {
                 for (const i of parameterTargets()) dispatchChildValue(el, i, "input");
                 return;
@@ -6020,7 +6119,11 @@ if (!__MP_CHILD) {
             if(event.target.closest("#spcoa-v159-controls"))return;
             const el = event.target;
             if (!el || !el.id || el.id === "layout-select" || el.id === "parameter-scope" || el.closest("#spcoa-goes-controls, #spcoa-radar-controls")) return;
-            if (el.id === "sector-select") {
+            if (el.id.startsWith("spcoa-v283-")) {
+                spcoaV283UpdateReadouts();
+                spcoaV283Save(el.id.slice("spcoa-v283-".length),el.value);
+                for (const i of parameterTargets()) dispatchChildValue(el, i, "change");
+            } else if (el.id === "sector-select") {
                 for (let i = 0; i < layoutCount; i++) dispatchChildValue(el, i, "change");
             } else if (el.id === "cwa-border-color") {
                 saveSpcoaCwaBorderColor(el.value);
@@ -10083,7 +10186,9 @@ let cwaBordersEnabled = true;
 
 let cwaBorderColor = readSpcoaCwaBorderColor();
 
-let cwaBorderWidth = 2.0;
+let spcoaV283Appearance = spcoaV283Read();
+let spcoaV283Priority = spcoaV283PriorityTokens(spcoaV283Appearance.priority);
+let cwaBorderWidth = spcoaV283Appearance.cwaWidth;
 
 let selectedCwa = "ALL";
 
@@ -11073,6 +11178,7 @@ const citiesToggle =
     document.getElementById("cities-toggle");
 installSpcoaRoadControls();
 installSpcoaCityControls();
+installSpcoaV283Appearance();
 const cityCwaFilter = document.getElementById("city-cwa-filter");
 const cityDensitySlider = document.getElementById("city-density");
 let selectedCityCwa = readSpcoaCityFilter();
@@ -11319,6 +11425,7 @@ function populateCityCwaFilter(offices) {
 }
 
 ensureCwaBorderControls();
+if(cwaBorderWidthSelect){cwaBorderWidthSelect.style.display="none";cwaBorderWidthSelect.setAttribute("aria-hidden","true");cwaBorderWidthSelect.tabIndex=-1;}
 
 const surfaceWindToggle =
     document.getElementById("sfc-wind-toggle");
@@ -23332,6 +23439,15 @@ function cityVisibleAtZoom(feature, zoom) {
     if(HIDDEN_CITY_KEYS.has(getCityKey(feature)))return false;
     const pop=spcoaReferenceCityPopulation(feature);
     const anchor=spcoaCityActiveOffice(feature);
+    const priority=spcoaV283PriorityMatch(feature,spcoaV283Priority);
+    if(spcoaV283Appearance.cityMode==="priority")return priority;
+    if(priority)return true;
+    if(spcoaV283Appearance.cityMode==="dss"){
+        if(spcoaV283IsCountySeat(feature)&&zoom>=5)return true;
+        const z=zoom-(50-cityDensity)/50*.95;
+        const min=z<5?50000:z<6?10000:z<7?2500:z<8?500:z<9?100:0;
+        return anchor||pop>=min;
+    }
     const effectivePop=anchor?Math.max(pop,150000):pop;
     // 50% = reference density. Shift the breakpoints by at most one zoom.
     const shift=(50-cityDensity)/50*0.95;
@@ -23345,7 +23461,9 @@ function cityVisibleAtZoom(feature, zoom) {
 function getCityPriority(feature) {
     // Higher-population places win collisions. Match major.js priority order.
     const p=spcoaReferenceCityPopulation(feature);
+    if(spcoaV283PriorityMatch(feature,spcoaV283Priority))return 2e9+p;
     if(spcoaCityActiveOffice(feature))return 1e9;
+    if(spcoaV283Appearance.cityMode==="dss"&&spcoaV283IsCountySeat(feature))return 5e8+p;
     return p + (LBF_CITY_PRIORITY_OVERRIDES.has(getCityKey(feature)) ? 1500 : 0);
 }
 function spcoaCityInterpolate(v,x0,y0,x1,y1) {
@@ -23377,7 +23495,10 @@ function getCityFont(feature, zoom) {
     // V166: Keep the reference site's population-based hierarchy and zoom
     // thresholds, but reduce displayed labels by 40% for SPCOA map readability.
     const referencePixels = spcoaCityFontSize(feature, zoom);
-    const compactPixels = Math.max(9, Math.min(18, referencePixels * 0.60));
+    let compactPixels = Math.max(9, Math.min(18, referencePixels * 0.60));
+    if(spcoaV283Appearance.cityMode!=="analysis")compactPixels=Math.max(10,Math.min(16,compactPixels));
+    if(spcoaV283PriorityMatch(feature,spcoaV283Priority))compactPixels=Math.max(12,compactPixels);
+    compactPixels*=spcoaV283Appearance.cityScale;
     return `700 ${compactPixels.toFixed(2)}px "Noto Sans", "Segoe UI", Arial, sans-serif`;
 }
 
@@ -23470,11 +23591,11 @@ function renderCities() {
     const occupied=new Map();
     const cellSize=90;
     const overlaps=box=>{
-        const x0=Math.floor(box.left/cellSize),x1=Math.floor(box.right/cellSize);
-        const y0=Math.floor(box.top/cellSize),y1=Math.floor(box.bottom/cellSize);
+        const x0=Math.floor((box.left-11)/cellSize),x1=Math.floor((box.right+11)/cellSize);
+        const y0=Math.floor((box.top-11)/cellSize),y1=Math.floor((box.bottom+11)/cellSize);
         for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){
             for(const prev of (occupied.get(`${x}:${y}`)||[])){
-                if(cityBoxesOverlap(box,prev,11))return true;
+                if(cityBoxesOverlap(box,prev,spcoaV283Appearance.cityMode==="analysis"?11:5))return true;
             }
         }
         return false;
@@ -23499,16 +23620,28 @@ function renderCities() {
         cityLabelCtx.font=getCityFont(f,zoom);
         const fontSize=Number(/([\d.]+)px/.exec(cityLabelCtx.font)?.[1])||11;
         const w=cityLabelCtx.measureText(name).width;
-        const box={left:position.x-w/2-4,right:position.x+w/2+4,
-                   top:position.y-fontSize/2-4,bottom:position.y+fontSize/2+4};
-        if(box.left<5||box.right>width-5||box.top<8||box.bottom>height-8||overlaps(box))continue;
-        // V166: A slimmer ~1.5 px dark halo suits the smaller city labels.
-        cityLabelCtx.lineWidth=3.0;
-        cityLabelCtx.strokeStyle="rgba(15,23,42,1)";
-        cityLabelCtx.fillStyle="rgba(250,250,250,1)";
-        cityLabelCtx.strokeText(name,position.x,position.y);
-        cityLabelCtx.fillText(name,position.x,position.y);
-        reserve(box);
+        const prefs=spcoaV283Appearance;
+        const dots=prefs.cityDots==="on"||(prefs.cityDots==="auto"&&prefs.cityMode!=="analysis");
+        const radius=Math.max(2,Math.min(4,2.5*prefs.cityScale));
+        const pad=Math.max(4,prefs.cityHalo/2+2);
+        const offset=radius+fontSize/2+pad;
+        const placements=dots?[[0,-offset],[0,offset],[w/2+radius+pad,0],[-w/2-radius-pad,0]]:[[0,0]];
+        let chosen=null;
+        for(const [dx,dy] of placements){
+            const x=position.x+dx,y=position.y+dy;
+            const box={left:x-w/2-pad,right:x+w/2+pad,top:y-fontSize/2-pad,bottom:y+fontSize/2+pad};
+            if(dots){box.left=Math.min(box.left,position.x-radius-2);box.right=Math.max(box.right,position.x+radius+2);box.top=Math.min(box.top,position.y-radius-2);box.bottom=Math.max(box.bottom,position.y+radius+2);}
+            if(box.left<5||box.right>width-5||box.top<8||box.bottom>height-8||overlaps(box))continue;
+            chosen={x,y,box};break;
+        }
+        if(!chosen)continue;
+        if(dots){cityLabelCtx.beginPath();cityLabelCtx.arc(position.x,position.y,radius,0,Math.PI*2);cityLabelCtx.fillStyle=prefs.cityColor;cityLabelCtx.fill();cityLabelCtx.strokeStyle=prefs.cityHaloColor;cityLabelCtx.lineWidth=1.5;cityLabelCtx.stroke();}
+        cityLabelCtx.lineWidth=Math.max(.1,prefs.cityHalo);
+        cityLabelCtx.strokeStyle=prefs.cityHaloColor;
+        cityLabelCtx.fillStyle=prefs.cityColor;
+        if(prefs.cityHalo>0)cityLabelCtx.strokeText(name,chosen.x,chosen.y);
+        cityLabelCtx.fillText(name,chosen.x,chosen.y);
+        reserve(chosen.box);
     }
     cityLabelCtx.restore();
     spcoaVisibleCityLabelBoxes=boxes;
@@ -23855,11 +23988,8 @@ function renderGeography() {
 
         geographyCtx.beginPath();
 
-        geographyCtx.strokeStyle =
-            "rgba(45,45,45,0.80)";
-
-        geographyCtx.lineWidth =
-            0.75;
+        geographyCtx.strokeStyle = spcoaV283Appearance.countyColor + "cc";
+        geographyCtx.lineWidth = spcoaV283Appearance.countyWidth;
 
         for (
             const feature
@@ -23890,11 +24020,8 @@ function renderGeography() {
 
     geographyCtx.beginPath();
 
-    geographyCtx.strokeStyle =
-        "rgba(0,0,0,1.0)";
-
-    geographyCtx.lineWidth =
-        1.75;
+    geographyCtx.strokeStyle = spcoaV283Appearance.stateColor;
+    geographyCtx.lineWidth = spcoaV283Appearance.stateWidth;
 
     geographyCtx.lineJoin = "round";
     geographyCtx.lineCap = "round";
@@ -27096,13 +27223,34 @@ if (cwaBorderWidthSelect) {
         "change",
         event => {
             const width = Number(event.target.value);
-            cwaBorderWidth = Number.isFinite(width) ? width : 2.0;
+            cwaBorderWidth = spcoaV283Clean("cwaWidth",width);
+            spcoaV283Appearance.cwaWidth=cwaBorderWidth;
+            spcoaV283Save("cwaWidth",cwaBorderWidth);
+            const slider=document.getElementById(spcoaV283Id("cwaWidth"));if(slider)slider.value=String(cwaBorderWidth);
+            spcoaV283UpdateReadouts();
             renderGeography();
         }
     );
 
 }
 
+
+// Appearance events run only in the map child. The host relays controls using
+// the existing Active Panel / All Panels routing.
+function spcoaV283ApplyControl(key,value,persist=true){
+    const cleaned=spcoaV283Clean(key,value);
+    if(cleaned===undefined)return;
+    spcoaV283Appearance[key]=cleaned;
+    if(key==="cwaWidth")cwaBorderWidth=cleaned;
+    if(key==="priority")spcoaV283Priority=spcoaV283PriorityTokens(cleaned);
+    if(persist)spcoaV283Save(key,cleaned);
+}
+for(const [key,,kind] of SPCOA_V283_FIELDS){
+    const el=document.getElementById(spcoaV283Id(key));if(!el)continue;
+    const apply=()=>{spcoaV283ApplyControl(key,el.value);spcoaV283UpdateReadouts();renderGeography();};
+    if(kind==="range"||kind==="color")el.addEventListener("input",apply);
+    el.addEventListener("change",apply);
+}
 
 /* =========================================================================================
    WIND TOGGLES + PER-LAYER COLOR PICKERS
@@ -29698,7 +29846,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
         document.querySelectorAll("#sidebar input[id], #sidebar select[id]").forEach(el => {
             if (["sector-select", "field-select", "custom-domain-name"].includes(el.id)) return;
             if (!["INPUT", "SELECT"].includes(el.tagName)) return;
-            if (el.tagName === "INPUT" && !["checkbox", "color", "range", "number"].includes(el.type)) return;
+            if (el.tagName === "INPUT" && !["checkbox", "color", "range", "number"].includes(el.type) && el.id!==spcoaV283Id("priority")) return;
             controls[el.id] = el.type === "checkbox" ? el.checked : el.value;
         });
         return {
@@ -29749,7 +29897,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
                     if (Array.from(el.options).some(o => o.value === String(value))) el.value = String(value);
                 } else if (el.type === "range" || el.type === "number") {
                     if (Number.isFinite(Number(value))) el.value = String(value);
-                }
+                } else if(el.id===spcoaV283Id("priority"))el.value=String(value||"").slice(0,800);
             }
             if(saved.field === "ecape"){
                 activeField="none";
@@ -29798,7 +29946,15 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             selectedCwa = cwaSelector?.value || "ALL";
             if (cwaBorderColorInput && /^#[0-9a-fA-F]{6}$/.test(cwaBorderColorInput.value))
                 cwaBorderColor = cwaBorderColorInput.value;
-            cwaBorderWidth = Number(cwaBorderWidthSelect?.value) || 2;
+            for(const [key] of SPCOA_V283_FIELDS){
+                const el=document.getElementById(spcoaV283Id(key));
+                if(el&&Object.prototype.hasOwnProperty.call(ctrl,el.id))spcoaV283ApplyControl(key,el.value,false);
+            }
+            if(!Object.prototype.hasOwnProperty.call(ctrl,spcoaV283Id("cwaWidth"))&&Object.prototype.hasOwnProperty.call(ctrl,"cwa-border-width")){
+                spcoaV283ApplyControl("cwaWidth",cwaBorderWidthSelect?.value,false);
+                const slider=document.getElementById(spcoaV283Id("cwaWidth"));if(slider)slider.value=String(cwaBorderWidth);
+            }
+            spcoaV283UpdateReadouts();
             selectedCityCwa = cityCwaFilter?.value || "ALL";
             cityDensity = Math.max(0, Math.min(100, Number(cityDensitySlider?.value) || 0));
             updateSpcoaDensityUi();
