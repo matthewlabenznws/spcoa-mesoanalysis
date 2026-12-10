@@ -1,4 +1,4 @@
-/* V281: contour color overrides restricted to originally single-color fields. V280 front geometry retained. */
+/* V282: normalize named and short-hex default contour colors so MSLP and heights expose their color controls. V281 single-color restriction and V280 front geometry retained. */
 /* V279: front symbols follow the same smoothed centerline as the stroke in Active Panel and All Panels. */
 /* V278: draw annotations above numerical contour labels in the live view and shared PNG/MP4 export compositor. Preserve annotation opacity and numerical layer ordering. */
 /* V277: hold the previous complete SPCOA numerical frame during hourly playback; reveal all new layers together and warm the next hour, including loop wrap. */
@@ -576,7 +576,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V281"; // Single-color contour overrides only
+const SPCOA_VIEWER_BUILD = "V282"; // Single-color contour controls accept backend named colors
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -10649,6 +10649,23 @@ let spcoaV159Extras=[];
 let spcoaV159Opacity=Object.create(null);
 let spcoaV159Thickness=Object.create(null);
 let spcoaV280ContourColors=Object.create(null);
+// V282: backend metadata uses CSS names (e.g. "black" for MSLP/heights).
+// Normalize only opaque single colors; color input and persisted overrides stay hex.
+function spcoaV282NormalizeDefaultColor(value){
+    if(typeof value!=='string')return null;
+    const color=value.trim().toLowerCase();
+    if(spcoaV280ValidColor(color))return color;
+    if(/^#[0-9a-f]{3}$/.test(color))return '#'+color.slice(1).split('').map(c=>c+c).join('');
+    if(color==='black')return '#000000';
+    if(color==='white')return '#ffffff';
+    // Resolve other valid opaque CSS colors without changing the actual palette.
+    if(typeof document==='undefined')return null;
+    const ctx=document.createElement('canvas').getContext('2d');
+    if(!ctx)return null;
+    ctx.fillStyle='#010203';ctx.fillStyle=color;const first=ctx.fillStyle;
+    ctx.fillStyle='#040506';ctx.fillStyle=color;const second=ctx.fillStyle;
+    return first===second&&spcoaV280ValidColor(first)?first.toLowerCase():null;
+}
 // V281: use the ORIGINAL palette, never the current visible subset or custom color.
 // Match the renderer's color-scheme precedence, including notebook palettes.
 function spcoaV281SingleContourColor(field,metadata){
@@ -10665,7 +10682,7 @@ function spcoaV281SingleContourColor(field,metadata){
     if(scheme==='theta')return '#d7191c';
     if(scheme!=='fixed')return null;
     const color=metadata?.display?.color||d.color||'#000000';
-    return spcoaV280ValidColor(color)?color:null;
+    return spcoaV282NormalizeDefaultColor(color);
 }
 function spcoaV281ContourOverride(field,metadata){
     return spcoaV281SingleContourColor(field)&&spcoaV281SingleContourColor(field,metadata)?spcoaV280ContourColors[field]||null:null;
