@@ -1,3 +1,4 @@
+/* V281: contour color overrides restricted to originally single-color fields. V280 front geometry retained. */
 /* V279: front symbols follow the same smoothed centerline as the stroke in Active Panel and All Panels. */
 /* V278: draw annotations above numerical contour labels in the live view and shared PNG/MP4 export compositor. Preserve annotation opacity and numerical layer ordering. */
 /* V277: hold the previous complete SPCOA numerical frame during hourly playback; reveal all new layers together and warm the next hour, including loop wrap. */
@@ -553,9 +554,15 @@ function spcoaV279FrontGeometry(points, spacing) {
     const marks=[];
     for(let d=spacing*.65;d<=total;d+=spacing){
         const p=at(d),a=at(d-1),b=at(d+1);
-        if(Math.hypot(b.x-a.x,b.y-a.y)>1e-6)marks.push({...p,angle:Math.atan2(b.y-a.y,b.x-a.x)});
+        if(Math.hypot(b.x-a.x,b.y-a.y)>1e-6)marks.push({...p,angle:spcoaV280ScreenRightAngle(Math.atan2(b.y-a.y,b.x-a.x))});
     }
     return {path,marks};
+}
+// Choose the normal pointing to screen-right, irrespective of stroke direction.
+// Exactly horizontal lines use the upper side as a deterministic tie-break.
+function spcoaV280ScreenRightAngle(angle){
+    const nx=-Math.sin(angle),ny=Math.cos(angle);
+    return nx < -1e-9 || (Math.abs(nx)<=1e-9 && ny>0) ? angle+Math.PI : angle;
 }
 function spcoaV279StrokeFront(ctx,path){
     if(path.length<2)return;
@@ -569,7 +576,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V279"; // Cold, warm, occluded and dryline symbols on the right-hand side of the directed path
+const SPCOA_VIEWER_BUILD = "V281"; // Single-color contour overrides only
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -4075,7 +4082,7 @@ function spcoaV122InstallParameterExplorer() {
     function currentStyle(item){
         if(item.kind==="fill")return {type:"opacity",field:item.id,value:activeStyleState?.opacity?.[item.id]??100};
         const field=activeStyleState?.contourCatalog?.find(c=>c.toggleId===item.id)?.field;
-        if(field && activeStyleState.contours?.some(c=>c.id===field))return {type:"thickness",field,value:activeStyleState.thickness?.[field]??1};
+        if(field && activeStyleState.contours?.some(c=>c.id===field))return {type:"thickness",field,value:activeStyleState.thickness?.[field]??1,color:activeStyleState.contourColors?.[field],defaultColor:activeStyleState.contours.find(c=>c.id===field)?.defaultColor,colorEditable:activeStyleState.contours.find(c=>c.id===field)?.colorEditable===true};
         return null;
     }
     function submitStyle(action){
@@ -4110,7 +4117,7 @@ function spcoaV122InstallParameterExplorer() {
         }
         const total=`${active.length} active`;if(headCount.textContent!==total)headCount.textContent=total;
         clearAll.disabled=!document.getElementById("clear-all");
-        const sig=JSON.stringify(active.map(item=>[itemKey(item),itemName(item),currentStyle(item)?.type,currentStyle(item)?.field]));
+        const sig=JSON.stringify(active.map(item=>[itemKey(item),itemName(item),currentStyle(item)?.type,currentStyle(item)?.field,currentStyle(item)?.colorEditable]));
         if(sig!==activeSignature){
             activeSignature=sig;styleRows=new Map();activeList.replaceChildren();
             if(!active.length){const empty=document.createElement("div");empty.className="v221-empty";empty.textContent="No active parameters. Choose a field below.";activeList.append(empty);}
@@ -4140,14 +4147,19 @@ function spcoaV122InstallParameterExplorer() {
                     range.value=String(style.value);amount.textContent=format(style.value);
                     range.addEventListener("input",()=>{amount.textContent=format(range.value);});
                     range.addEventListener("change",()=>submitStyle({type:style.type,field:style.field,value:Number(range.value)}));
-                    row.append(bar,range);styleRows.set(key,{range,amount,format});
+                    row.append(bar,range);
+                    const colorControl=opacity||!style.colorEditable?null:spcoaV280ColorControls(style.field,name,submitStyle);
+                    if(colorControl){colorControl.sync(style.color,style.defaultColor);row.append(colorControl.row);}
+                    styleRows.set(key,{range,amount,format,colorControl});
                 }
                 activeList.append(row);
             }
             if(scope.value==="selected")render();
         }
         for(const item of active){const controls=styleRows.get(itemKey(item)),style=currentStyle(item);
-            if(!controls||!style||document.activeElement===controls.range)continue;
+            if(!controls||!style)continue;
+            controls.colorControl?.sync(style.color,style.defaultColor);
+            if(document.activeElement===controls.range)continue;
             if(Number(controls.range.value)!==Number(style.value))controls.range.value=String(style.value);
             const label=controls.format(style.value);if(controls.amount.textContent!==label)controls.amount.textContent=label;
         }
@@ -4595,6 +4607,33 @@ function spcoaV201InstallPresetUi(){
    Host mirrors the active panel and targets children using Parameter Scope.
    This is intentionally isolated from radar, satellite and vector settings.
    ========================================================================================= */
+function spcoaV280ValidColor(value){return typeof value==='string' && /^#[0-9a-fA-F]{6}$/.test(value);}
+function spcoaV280ColorControls(field,name,submit){
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;align-items:center;gap:6px;margin-top:5px;';
+    const label=document.createElement('span');label.textContent='Color';
+    const picker=document.createElement('input');picker.type='color';
+    picker.setAttribute('aria-label',name+' contour color');picker.title='Choose a single color for all levels';
+    picker.style.cssText='width:28px;height:22px;padding:0;border:0;cursor:pointer;background:transparent;flex:0 0 28px;';
+    const status=document.createElement('span');status.style.cssText='flex:1;min-width:0;font-size:10px;';
+    const reset=document.createElement('button');reset.type='button';reset.textContent='Reset';
+    reset.title='Restore original contour palette';reset.setAttribute('aria-label','Reset '+name+' contour color');
+    reset.style.cssText='background:#27475d;color:#fff;border:1px solid #506b80;border-radius:4px;padding:2px 5px;cursor:pointer;';
+    for(const event of ['click','pointerdown','input','change'])picker.addEventListener(event,e=>e.stopPropagation());
+    picker.addEventListener('change',()=>submit({type:'contourColor',field,value:picker.value}));
+    reset.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();submit({type:'contourColor',field,value:null});});
+    // Selecting the initial swatch without changing it does not fire change on
+    // native pickers, so provide an explicit apply action for that case.
+    const apply=document.createElement('button');apply.type='button';apply.textContent='Set';apply.title='Apply selected color';
+    apply.style.cssText=reset.style.cssText;
+    apply.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();submit({type:'contourColor',field,value:picker.value});});
+    row.append(label,picker,status,apply,reset);
+    const sync=(color,defaultColor)=>{
+        if(document.activeElement!==picker)picker.value=spcoaV280ValidColor(color)?color:(spcoaV280ValidColor(defaultColor)?defaultColor:'#000000');
+        status.textContent=spcoaV280ValidColor(color)?'Custom':'Default';reset.disabled=!spcoaV280ValidColor(color);
+    };
+    return {row,picker,sync};
+}
 function spcoaV159InstallControls() {
     const sidebar=document.getElementById('sidebar');
     if(!sidebar || sidebar.dataset.spcoaV162ControlsInstalled==='1')return;
@@ -4653,12 +4692,13 @@ function spcoaV159InstallControls() {
         const fields=state.primary&&state.primary!=='none'
             ?[state.primary,...(state.extras||[])]:[];
         const contourIds=(state.contours||[]).map(x=>x.id);
-        const stateSig=JSON.stringify([fields,contourIds]);
-        const fullSig=JSON.stringify([fields,state.opacity,state.thickness,contourIds]);
+        const contourColorCapabilities=(state.contours||[]).map(x=>[x.id,x.colorEditable,x.defaultColor]);
+        const stateSig=JSON.stringify([fields,contourIds,contourColorCapabilities]);
+        const fullSig=JSON.stringify([fields,state.opacity,state.thickness,state.contourColors,contourIds,contourColorCapabilities]);
         if(uiState.dataset.renderSignature===fullSig)return;
         // The host synchronizes the active child regularly. Do not remove a
         // slider being dragged while its new value is still being applied.
-        if(document.activeElement?.closest?.('.spcoa-v161-inline') &&
+        if(document.activeElement?.matches?.('.spcoa-v161-inline input[type=range]') &&
            uiState.dataset.panelSignature===stateSig)return;
         uiState.dataset.panelSignature=stateSig;
         uiState.dataset.renderSignature=fullSig;
@@ -4719,6 +4759,11 @@ function spcoaV159InstallControls() {
             const input=slider(item.id,'thickness',value,.5,4,.25);
             input.addEventListener('input',()=>{amount.textContent=Number(input.value).toFixed(2)+'×';});
             row.append(top,input);
+            if(item.colorEditable===true){
+                const colorControl=spcoaV280ColorControls(item.id,item.name||item.id,submit);
+                colorControl.sync(state.contourColors?.[item.id],item.defaultColor);
+                row.append(colorControl.row);
+            }
             placeUnderParameter(row,target,'contour');
         }
     }
@@ -5367,7 +5412,7 @@ if (!__MP_CHILD) {
             spcoaV279StrokeFront(sharedCtx,geometry.path); sharedCtx.setLineDash([]);
             if(annotation.type!=="trough"){
                 geometry.marks.forEach((m,k)=>{
-                    // V224: screen coordinates are y-down; +1 is the right-hand normal.
+                    // V280: canonical tangent places +1 on screen-right, independent of stroke direction.
                     if(annotation.type==="cold") sharedTriangle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#0047ff");
                     else if(annotation.type==="warm") sharedSemicircle(sharedCtx,m.x,m.y,m.angle,1,style.size,"#ed1010");
                     else if(annotation.type==="stationary"){
@@ -10603,10 +10648,38 @@ ensureFilledWindFieldOptions();
 let spcoaV159Extras=[];
 let spcoaV159Opacity=Object.create(null);
 let spcoaV159Thickness=Object.create(null);
+let spcoaV280ContourColors=Object.create(null);
+// V281: use the ORIGINAL palette, never the current visible subset or custom color.
+// Match the renderer's color-scheme precedence, including notebook palettes.
+function spcoaV281SingleContourColor(field,metadata){
+    if(!Object.prototype.hasOwnProperty.call(CONTOUR_FIELDS,field))return null;
+    const d=CONTOUR_FIELDS[field];
+    if(d.notebookExact){
+        const colors=d.notebookColors;
+        if(!Array.isArray(colors)||!colors.length||colors.length!==d.levels?.length||!colors.every(spcoaV280ValidColor))return null;
+        const unique=new Set(colors.map(c=>c.toLowerCase()));
+        return unique.size===1?colors[0]:null;
+    }
+    if(d.changeContour||field.startsWith('temperature_contours_')||['dcape','freezing_level_height','warm_cloud_depth'].includes(field))return null;
+    const scheme=metadata?.display?.color_scheme||d.colorScheme||'fixed';
+    if(scheme==='theta')return '#d7191c';
+    if(scheme!=='fixed')return null;
+    const color=metadata?.display?.color||d.color||'#000000';
+    return spcoaV280ValidColor(color)?color:null;
+}
+function spcoaV281ContourOverride(field,metadata){
+    return spcoaV281SingleContourColor(field)&&spcoaV281SingleContourColor(field,metadata)?spcoaV280ContourColors[field]||null:null;
+}
+function spcoaV280ReadColors(colors){
+    const result=Object.create(null);
+    for(const [field,value] of Object.entries(colors||{}))if(spcoaV281SingleContourColor(field)&&spcoaV280ValidColor(value))result[field]=value;
+    return result;
+}
 const SPCOA_V159_PREFS_KEY='spcoa_layer_style_v159_panel_'+(__MP_PARAMS.get('panel')||'1');
 function spcoaV159LoadSettings(){
     try{
         const saved=JSON.parse(localStorage.getItem(SPCOA_V159_PREFS_KEY)||'{}');
+        spcoaV280ContourColors=spcoaV280ReadColors(saved.contourColors);
         if(Array.isArray(saved.extras))spcoaV159Extras=saved.extras.filter(f=>typeof f==='string'&&WEATHER_FIELDS[f]).slice(0,2);
         if(saved.opacity&&typeof saved.opacity==='object')for(const [key,value] of Object.entries(saved.opacity)){
             if(WEATHER_FIELDS[key] && Number.isFinite(Number(value)))spcoaV159Opacity[key]=Math.max(0,Math.min(100,Math.round(Number(value))));
@@ -10618,20 +10691,20 @@ function spcoaV159LoadSettings(){
 }
 function spcoaV159SaveSettings(){
     try{localStorage.setItem(SPCOA_V159_PREFS_KEY,JSON.stringify({extras:spcoaV159Extras,
-        opacity:spcoaV159Opacity,thickness:spcoaV159Thickness}));}catch(_){}
+        opacity:spcoaV159Opacity,thickness:spcoaV159Thickness,contourColors:spcoaV280ContourColors}));}catch(_){}
 }
 function spcoaV159OpacityFor(field){return spcoaV159Opacity[field]??100;}
 function spcoaV159ContourMultiplier(field){return spcoaV159Thickness[field]??1;}
-function spcoaV159StyleSignature(){return JSON.stringify([spcoaV159EffectiveExtras(),spcoaV159Opacity,spcoaV159Thickness]);}
+function spcoaV159StyleSignature(){return JSON.stringify([spcoaV159EffectiveExtras(),spcoaV159Opacity,spcoaV159Thickness,spcoaV280ContourColors]);}
 function spcoaV159EffectiveExtras(){
     return spcoaV159Extras.filter((f,i,a)=>f!==activeField&&a.indexOf(f)===i&&WEATHER_FIELDS[f]).slice(0,2);
 }
 function spcoaV159GetState(){
     return {primary:activeField,extras:spcoaV159EffectiveExtras(),
-        opacity:{...spcoaV159Opacity},thickness:{...spcoaV159Thickness},
+        opacity:{...spcoaV159Opacity},thickness:{...spcoaV159Thickness},contourColors:{...spcoaV280ContourColors},
         catalog:Object.entries(WEATHER_FIELDS).map(([id,v])=>({id,name:v.name||id})),
         contours:[...new Set(getActiveContourSamples())]
-            .map(id=>({id,name:CONTOUR_FIELDS[id]?.name||id})),
+            .map(id=>{const defaultColor=spcoaV281SingleContourColor(id)&&spcoaV281SingleContourColor(id,contourMetadata[id]);return {id,name:CONTOUR_FIELDS[id]?.name||id,defaultColor,colorEditable:!!defaultColor};}),
         // Host and iframe use the same existing checkbox IDs. This is only
         // UI metadata and does not modify or recalculate any contour values.
         contourCatalog:[
@@ -10665,11 +10738,16 @@ async function spcoaV159ApplyAction(action){
     }else if(action.type==='thickness'){
         if(!CONTOUR_FIELDS[field] || !Number.isFinite(action.value))return;
         spcoaV159Thickness[field]=Math.max(.5,Math.min(4,Math.round(action.value*4)/4));
+    }else if(action.type==='contourColor'){
+        if(!spcoaV281SingleContourColor(field)||!spcoaV281SingleContourColor(field,contourMetadata[field]))return;
+        if(action.value===null)delete spcoaV280ContourColors[field];
+        else if(spcoaV280ValidColor(action.value))spcoaV280ContourColors[field]=action.value;
+        else return;
     }else{return;}
     spcoaV159SaveSettings();
     window.__spcoaV159RefreshControls?.(spcoaV159GetState());
     // Composited weatherCanvas is the existing source for ALL export formats.
-    if(action.type==='thickness')await renderContours();
+    if(action.type==='thickness'||action.type==='contourColor')await renderContours();
     else await renderWeather();
     updateActiveLayersStrip();
 }
@@ -10775,7 +10853,7 @@ window.__spcoaV201GetPreset=()=>{
             savedVectorColors[config.field]=color;
     }
     return {version:2,primary:activeField,extras:spcoaV159EffectiveExtras(),
-        opacity:{...spcoaV159Opacity},thickness:{...spcoaV159Thickness},contours,
+        opacity:{...spcoaV159Opacity},thickness:{...spcoaV159Thickness},contourColors:{...spcoaV280ContourColors},contours,
         vectors,vectorColors:savedVectorColors,
         surfaceObs:{enabled:Boolean(surfaceObsToggle?.checked),
             density:["sparse","standard","dense"].includes(surfaceObsDensity?.value)
@@ -10797,6 +10875,7 @@ window.__spcoaV201ApplyPreset=async preset=>{
     spcoaV159Extras=chosen.slice(1);
     spcoaV159Opacity=Object.create(null);
     spcoaV159Thickness=Object.create(null);
+    spcoaV280ContourColors=spcoaV280ReadColors(preset.contourColors);
     for(const [field,value] of Object.entries(preset.opacity||{})){
         if(WEATHER_FIELDS[field]&&Number.isFinite(Number(value)))
             spcoaV159Opacity[field]=Math.max(0,Math.min(100,Math.round(Number(value))));
@@ -12012,7 +12091,7 @@ function getActiveLayerDescriptions() {
                 config.units !== undefined ? config.units : (field.units || ""),
                 "contour"
             ),
-            color: null
+            color: spcoaV281ContourOverride(config.field,contourMetadata[config.field])
         });
     }
 
@@ -22251,7 +22330,7 @@ async function renderContourField(
 
         const notebookLevelIndex=definition.notebookExact
             ? definition.levels.findIndex(x=>Math.abs(Number(x)-level)<0.00001) : -1;
-        const contourColor =
+        const contourColor = spcoaV281ContourOverride(field,metadata) || (
             notebookLevelIndex>=0 ? definition.notebookColors[notebookLevelIndex] :
             colorScheme === "spcoa_change" ? (level < 0 ? "#246bfa" : "#e33838") :
             colorScheme === "wcd_reverse" ? getReversedWcdColor(level) :
@@ -22289,7 +22368,7 @@ async function renderContourField(
                                         )
                                 )
                         )
-                );
+                ));
 
         contourCtx.strokeStyle = contourColor;
         if (definition.changeContour) contourCtx.lineWidth = 1.75;
@@ -27838,7 +27917,7 @@ function renderFront(annotation, points) {
     const marks = geometry.marks;
     marks.forEach((mark, index) => {
         if (annotation.type === "cold") {
-            // V224: right-hand normal of the direction of drawing.
+            // V280: right-hand normal of the canonical screen-right tangent.
             drawTriangle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#0047ff");
         } else if (annotation.type === "warm") {
             drawSemicircle(annotationCtx, mark.x, mark.y, mark.angle, 1, style.size, "#ed1010", true);
@@ -29610,6 +29689,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             extraFills:[...spcoaV159EffectiveExtras()],
             fillOpacity:{...spcoaV159Opacity},
             contourThickness:{...spcoaV159Thickness},
+            contourColors:{...spcoaV280ContourColors},
             overlays: Object.fromEntries(Object.entries(activeOverlays).map(([k, v]) => [k, !!v])),
             vectorColors: {...vectorColors},
             controls,
@@ -29681,6 +29761,7 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             for(const [k,v] of Object.entries(saved.fillOpacity||{}))if(WEATHER_FIELDS[k]&&Number.isFinite(Number(v)))
                 spcoaV159Opacity[k]=Math.max(0,Math.min(100,Number(v)));
             spcoaV159Thickness=Object.create(null);
+            spcoaV280ContourColors=spcoaV280ReadColors(saved.contourColors);
             for(const [k,v] of Object.entries(saved.contourThickness||{}))if(CONTOUR_FIELDS[k]&&Number.isFinite(Number(v)))
                 spcoaV159Thickness[k]=Math.max(.5,Math.min(4,Number(v)));
             spcoaV159SaveSettings();
