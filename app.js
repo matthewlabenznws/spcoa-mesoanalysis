@@ -1,3 +1,4 @@
+/* V286: adjustable surface station appearance, full MSLP, screen-right wind feathers, measured station/city collision avoidance. */
 /* V283: independent geographic boundary styling, DSS city display, city appearance and priority names. */
 /* V282: normalize named and short-hex default contour colors so MSLP and heights expose their color controls. V281 single-color restriction and V280 front geometry retained. */
 /* V279: front symbols follow the same smoothed centerline as the stroke in Active Panel and All Panels. */
@@ -577,7 +578,7 @@ const __MP_CHILD = __MP_PARAMS.get("mpchild") === "1";
 /* V118: A definite marker for checking whether the latest GitHub Pages asset
  * loaded in BOTH the host and the map iframe (which loads this script again).
  * Inspect in DevTools: window.__SPCOA_VIEWER_BUILD  */
-const SPCOA_VIEWER_BUILD = "V283"; // Adjustable boundaries and DSS city styling
+const SPCOA_VIEWER_BUILD = "V286"; // Clean, adjustable surface station models
 window.__SPCOA_VIEWER_BUILD = SPCOA_VIEWER_BUILD;
 console.info(`[SPCOA] ${SPCOA_VIEWER_BUILD} app.js loaded — ${__MP_CHILD ? "map iframe" : "multi-panel host"}`);
 
@@ -1381,7 +1382,63 @@ spcoaInstallWindBarbSizeControl();
 
 
 
-/* SPC-style ASOS/AWOS station-model controls in both host and child sidebars. */
+/* V286: surface station appearance in the visible host and each map child. */
+const SPCOA_OBS_STYLE_KEY = "spcoa_station_style_v286";
+const SPCOA_OBS_STYLE_FIELDS = [
+    ["font", "Text size", "range", 13, 8, 22, 1],
+    ["length", "Barb length", "range", 28, 15, 45, 1],
+    ["width", "Barb thickness", "range", 1.6, .5, 4, .1],
+    ["outline", "Barb outline", "range", 1, 0, 3, .25],
+    ["radius", "Station circle radius", "range", 3.5, 2, 7, .5],
+    ["halo", "Text halo", "range", 1.5, 0, 4, .25],
+    ["tempColor", "Temperature color", "color", "#d51c24"],
+    ["dewColor", "Dewpoint color", "color", "#198d37"],
+    ["pressureColor", "Pressure color", "color", "#101010"],
+    ["windColor", "Wind / sky color", "color", "#111111"],
+    ["haloColor", "Outline / halo color", "color", "#ffffff"],
+    ["temperature", "Temperature", "checkbox", true],
+    ["dewpoint", "Dewpoint", "checkbox", true],
+    ["pressure", "Sea-level pressure (full hPa)", "checkbox", true],
+    ["wind", "Wind barbs", "checkbox", true],
+    ["sky", "Sky cover", "checkbox", true],
+    ["weather", "Present weather", "checkbox", true]
+];
+function spcoaObsStyleId(key){return "spcoa-obs-style-"+key;}
+function spcoaObsClean(field,value){
+    const [key,label,type,def,min,max]=field;
+    if(type==="checkbox")return typeof value==="boolean"?value:def;
+    if(type==="color")return typeof value==="string"&&/^#[0-9a-f]{6}$/i.test(value)?value:def;
+    return value!=null&&value!==""&&Number.isFinite(Number(value))?Math.max(min,Math.min(max,Number(value))):def;
+}
+function spcoaObsStoredStyle(){
+    let saved={};try{saved=JSON.parse(localStorage.getItem(SPCOA_OBS_STYLE_KEY))||{};}catch(_){}
+    return Object.fromEntries(SPCOA_OBS_STYLE_FIELDS.map(f=>[f[0],spcoaObsClean(f,saved[f[0]])]));
+}
+function spcoaObsReadStyle(root=document){
+    return Object.fromEntries(SPCOA_OBS_STYLE_FIELDS.map(f=>{
+        const el=root.getElementById(spcoaObsStyleId(f[0]));
+        return [f[0],spcoaObsClean(f,el?(f[2]==="checkbox"?el.checked:el.value):undefined)];
+    }));
+}
+function spcoaObsReadouts(root=document){
+    for(const f of SPCOA_OBS_STYLE_FIELDS){
+        if(f[2]!=="range")continue;
+        const el=root.getElementById(spcoaObsStyleId(f[0])),out=root.getElementById(spcoaObsStyleId(f[0])+"-value");
+        if(el&&out)out.textContent=Number(el.value)+" px";
+    }
+}
+function spcoaObsSetControls(style,root=document){
+    for(const f of SPCOA_OBS_STYLE_FIELDS){
+        if(!style||!Object.prototype.hasOwnProperty.call(style,f[0]))continue;
+        const el=root.getElementById(spcoaObsStyleId(f[0]));if(!el)continue;
+        const v=spcoaObsClean(f,style[f[0]]);if(f[2]==="checkbox")el.checked=v;else el.value=String(v);
+    }
+    spcoaObsReadouts(root);
+}
+function spcoaObsSaveControl(el){
+    const f=SPCOA_OBS_STYLE_FIELDS.find(f=>spcoaObsStyleId(f[0])===el?.id);if(!f)return;
+    try{const saved=spcoaObsStoredStyle();saved[f[0]]=spcoaObsClean(f,f[2]==="checkbox"?el.checked:el.value);localStorage.setItem(SPCOA_OBS_STYLE_KEY,JSON.stringify(saved));}catch(_){}
+}
 function installSpcoaSurfaceObservationsControls() {
     const sidebar = document.getElementById("sidebar");
     if (!sidebar || document.getElementById("surface-obs-toggle")) return;
@@ -1392,28 +1449,33 @@ function installSpcoaSurfaceObservationsControls() {
     sector.innerHTML = `
         <span class="small-heading">Surface Observations</span>
         <label style="display:flex;align-items:center;gap:7px;margin:6px 0;font-size:12px;cursor:pointer">
-          <input id="surface-obs-toggle" type="checkbox" style="accent-color:#3ba8ef">
-          Show Station Plots
+          <input id="surface-obs-toggle" type="checkbox" style="accent-color:#3ba8ef"> Show Station Plots
         </label>
         <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px">
           Station density
           <select id="surface-obs-density" style="min-width:100px;font-size:11px">
-            <option value="sparse">Sparse</option>
-            <option value="standard" selected>Standard</option>
-            <option value="dense">Dense</option>
+            <option value="sparse">Sparse</option><option value="standard" selected>Standard</option><option value="dense">Dense</option>
           </select>
         </label>
-        <span id="surface-obs-status" style="display:block;font-size:10px;opacity:.8;margin-top:4px">Off</span>
-    `;
-    // Put station observations with the rest of the Surface category controls.
-    // Both the multi-panel host and each map child have this category.
-    const surfaceContent = sidebar.querySelector("#surface-category .cat-content");
-    if (surfaceContent) {
-        surfaceContent.appendChild(sector);
-    } else {
-        // Defensive fallback if an older/custom index omits the Surface category.
-        sidebar.querySelector(".sidebar-body")?.appendChild(sector);
+        <details style="margin:7px 0;font-size:11px"><summary style="cursor:pointer;font-weight:600">Station Plot Appearance</summary>
+          <div id="spcoa-obs-style-rows" style="padding:5px 0"></div>
+        </details>
+        <span id="surface-obs-status" style="display:block;font-size:10px;opacity:.8;margin-top:4px">Off</span>`;
+    const rows=sector.querySelector("#spcoa-obs-style-rows"),saved=spcoaObsStoredStyle();
+    for(const [key,label,type,def,min,max,step] of SPCOA_OBS_STYLE_FIELDS){
+        const row=document.createElement("label");row.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0;justify-content:space-between";
+        const name=document.createElement("span");name.textContent=label;
+        const input=document.createElement("input");input.id=spcoaObsStyleId(key);input.type=type;input.setAttribute("aria-label",label);
+        if(type==="range"){input.min=min;input.max=max;input.step=step;input.style.cssText="width:84px;min-width:55px;accent-color:#3ba8ef";}
+        if(type==="color")input.style.cssText="width:31px;height:23px;padding:0;border:0;background:transparent";
+        if(type==="checkbox"){input.checked=saved[key];input.style.accentColor="#3ba8ef";row.append(input,name);row.style.justifyContent="flex-start";}
+        else{input.value=String(saved[key]);row.append(name,input);}
+        if(type==="range"){const out=document.createElement("span");out.id=input.id+"-value";out.style.cssText="min-width:39px;text-align:right";row.append(out);}
+        rows.append(row);
     }
+    const surfaceContent=sidebar.querySelector("#surface-category .cat-content");
+    (surfaceContent||sidebar.querySelector(".sidebar-body")||sidebar).appendChild(sector);
+    spcoaObsReadouts();
 }
 installSpcoaSurfaceObservationsControls();
 
@@ -5938,12 +6000,13 @@ if (!__MP_CHILD) {
                 const child = d.getElementById(host.id);
                 if (!child) return;
                 if ((host.id === "cwa-border-color" || host.id === "city-density" ||
-                    host.dataset.spcoaWindBarbSize === "1" || host.id.startsWith("roads-color-") || host.id.startsWith("spcoa-v283-")) &&
+                    host.dataset.spcoaWindBarbSize === "1" || host.id.startsWith("roads-color-") || host.id.startsWith("spcoa-v283-") || host.id.startsWith("spcoa-obs-style-")) &&
                     document.activeElement === host) return;
                 if (host.type === "checkbox" || host.type === "radio") host.checked = child.checked;
                 else host.value = child.value;
             });
             spcoaV283UpdateReadouts();
+            spcoaObsReadouts();
             document.querySelectorAll("#sidebar .field-choice").forEach(host => {
                 const field = host.dataset.field;
                 const child = Array.from(d.querySelectorAll(".field-choice")).find(el => el.dataset.field === field);
@@ -6095,6 +6158,11 @@ if (!__MP_CHILD) {
                 for (const i of parameterTargets()) dispatchChildValue(el, i, "input");
                 return;
             }
+            if (el.id.startsWith("spcoa-obs-style-") && el.type !== "checkbox") {
+                spcoaObsReadouts();spcoaObsSaveControl(el);
+                for (const i of parameterTargets()) dispatchChildValue(el,i,"input");
+                return;
+            }
             if (el.id.startsWith("spcoa-v283-") && el.type !== "text") {
                 spcoaV283UpdateReadouts();
                 spcoaV283Save(el.id.slice("spcoa-v283-".length),el.value);
@@ -6119,7 +6187,10 @@ if (!__MP_CHILD) {
             if(event.target.closest("#spcoa-v159-controls"))return;
             const el = event.target;
             if (!el || !el.id || el.id === "layout-select" || el.id === "parameter-scope" || el.closest("#spcoa-goes-controls, #spcoa-radar-controls")) return;
-            if (el.id.startsWith("spcoa-v283-")) {
+            if (el.id.startsWith("spcoa-obs-style-")) {
+                spcoaObsReadouts();spcoaObsSaveControl(el);
+                for (const i of parameterTargets()) dispatchChildValue(el,i,"change");
+            } else if (el.id.startsWith("spcoa-v283-")) {
                 spcoaV283UpdateReadouts();
                 spcoaV283Save(el.id.slice("spcoa-v283-".length),el.value);
                 for (const i of parameterTargets()) dispatchChildValue(el, i, "change");
@@ -10575,6 +10646,7 @@ Object.assign(stationObsCanvas.style, {
 });
 mapWrapper.appendChild(stationObsCanvas);
 const stationObsCtx = stationObsCanvas.getContext("2d");
+let spcoaStationPlotBoxes = [];
 
 /* Dedicated transparent hodograph overlay, behind station models/annotations. */
 const hodographCanvas = document.createElement("canvas");
@@ -10979,7 +11051,7 @@ window.__spcoaV201GetPreset=()=>{
         vectors,vectorColors:savedVectorColors,
         surfaceObs:{enabled:Boolean(surfaceObsToggle?.checked),
             density:["sparse","standard","dense"].includes(surfaceObsDensity?.value)
-                ? surfaceObsDensity.value : "standard"}};
+                ? surfaceObsDensity.value : "standard",style:spcoaObsReadStyle()}};
 };
 window.__spcoaV201ApplyPreset=async preset=>{
     if(!preset||![1,2].includes(preset.version)||!preset.contours||
@@ -11048,6 +11120,7 @@ window.__spcoaV201ApplyPreset=async preset=>{
             }
             if(surfaceObsDensity&&["sparse","standard","dense"].includes(obs.density))
                 surfaceObsDensity.value=obs.density;
+            spcoaObsSetControls(obs.style);
         }
     }
     if(fieldSelect){
@@ -23631,7 +23704,7 @@ function renderCities() {
             const x=position.x+dx,y=position.y+dy;
             const box={left:x-w/2-pad,right:x+w/2+pad,top:y-fontSize/2-pad,bottom:y+fontSize/2+pad};
             if(dots){box.left=Math.min(box.left,position.x-radius-2);box.right=Math.max(box.right,position.x+radius+2);box.top=Math.min(box.top,position.y-radius-2);box.bottom=Math.max(box.bottom,position.y+radius+2);}
-            if(box.left<5||box.right>width-5||box.top<8||box.bottom>height-8||overlaps(box))continue;
+            if(box.left<5||box.right>width-5||box.top<8||box.bottom>height-8||overlaps(box)||spcoaStationPlotBoxes.some(b=>cityBoxesOverlap(box,b,3)))continue;
             chosen={x,y,box};break;
         }
         if(!chosen)continue;
@@ -25373,157 +25446,139 @@ function resizeStationObsCanvas() {
     return {width: box.width, height: box.height};
 }
 
-function paintStationSky(ctx, x, y, cover) {
-    ctx.save();
-    ctx.lineWidth = 1.15;
-    ctx.strokeStyle = "#111111";
-    ctx.fillStyle = "#111111";
-    const r = 3.6;
-    const fraction = ({SKC: 0, CLR: 0, NSC: 0, NCD: 0,
-                       FEW: 0.125, SCT: 0.375, BKN: 0.75,
-                       OVC: 1, VV: 1})[cover];
-    // Null sky-cover means unknown, not clear skies.
-    if (fraction != null && fraction > 0) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.arc(x, y, r - 0.2, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * fraction);
-        ctx.closePath();
-        ctx.fill();
+/* All dimensions are CSS pixels; the existing DPR canvas preserves sharpness. */
+function spcoaStationWindGeometry(x,y,degrees,speed,bearing,style){
+    if(!Number.isFinite(speed)||speed<0)return null;
+    const r=style.radius;
+    if(speed<2.5)return {calm:true,x,y,r:r+3.5,lines:[],flags:[]};
+    if(!Number.isFinite(degrees))return null; // variable direction: don't invent one
+    const rad=(degrees-bearing)*Math.PI/180,ux=Math.sin(rad),uy=-Math.cos(rad);
+    let px=-uy,py=ux;
+    // Choose the screen-right normal regardless of shaft direction. For an
+    // exactly horizontal shaft use the upper side as a deterministic tie-break.
+    if(px < -1e-9 || (Math.abs(px)<=1e-9 && py>0)){px=-px;py=-py;}
+    const rounded=Math.round(speed/5)*5;
+    const nFlags=Math.floor(rounded/50),nFull=Math.floor((rounded%50)/10),half=rounded%10>=5;
+    const scale=style.length/28,step=4.6*scale,flagStep=7*scale,feather=9*scale;
+    const start=r+style.width*.5+1;
+    const tip=Math.max(style.length,start+5+flagStep*nFlags+step*nFull+(half?step:0));
+    const pos=(d,p=0)=>[x+ux*d+px*p,y+uy*d+py*p];
+    const lines=[[pos(start),pos(tip)]],flags=[];
+    let d=tip;
+    for(let i=0;i<nFlags;i++){
+        flags.push([pos(d),pos(d-5.7*scale,feather),pos(d-5.7*scale)]);d-=flagStep;
     }
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, 2 * Math.PI);
-    ctx.stroke();
-    if (cover === "VV") {
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x - 1.7, y - 1.7); ctx.lineTo(x + 1.7, y + 1.7);
-        ctx.moveTo(x + 1.7, y - 1.7); ctx.lineTo(x - 1.7, y + 1.7);
-        ctx.stroke();
+    for(let i=0;i<nFull;i++){
+        lines.push([pos(d),pos(d-3.8*scale,feather)]);d-=step;
     }
-    ctx.restore();
+    if(half){if(!nFlags&&!nFull)d-=step;lines.push([pos(d),pos(d-2*scale,feather*.5)]);}
+    return {calm:false,lines,flags};
 }
-
-function paintStationWindBarb(ctx, x, y, degrees, speed, bearing) {
-    if (!Number.isFinite(speed)) return;
-    if (speed < 2) {
-        ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
-        return;
-    }
-    if (!Number.isFinite(degrees)) return; // METAR VRB: no specified direction
-    const rad = (degrees - bearing) * Math.PI / 180;
-    const ux = Math.sin(rad), uy = -Math.cos(rad);
-    const px = -uy, py = ux;
-    const fullSpeed = Math.max(0, Math.round(speed / 5) * 5);
-    let flags = Math.floor(fullSpeed / 50);
-    let remaining = fullSpeed % 50;
-    let tens = Math.floor(remaining / 10);
-    let half = remaining % 10 >= 5;
-    let distance = 24;
-    const start = 4, tip = 24;
-    const pos = d => [x + ux * d, y + uy * d];
-    ctx.lineWidth = 1.15;
-    ctx.strokeStyle = "#111"; ctx.fillStyle = "#111";
-    ctx.beginPath();
-    ctx.moveTo(...pos(start)); ctx.lineTo(...pos(tip)); ctx.stroke();
-    for (let flag = 0; flag < flags && distance >= 10; flag++) {
-        const [tx, ty] = pos(distance);
-        const [bx, by] = pos(distance - 5.5);
-        ctx.beginPath(); ctx.moveTo(tx, ty);
-        ctx.lineTo(bx + px * 8, by + py * 8);
-        ctx.lineTo(bx, by); ctx.closePath(); ctx.fill();
-        distance -= 6.8;
-    }
-    for (let barb = 0; barb < tens && distance >= 8; barb++) {
-        const [bx, by] = pos(distance);
-        ctx.beginPath(); ctx.moveTo(bx, by);
-        ctx.lineTo(bx + px * 8 - ux * 3.8, by + py * 8 - uy * 3.8); ctx.stroke();
-        distance -= 4;
-    }
-    if (half && distance >= 7) {
-        const [bx, by] = pos(distance);
-        ctx.beginPath(); ctx.moveTo(bx, by);
-        ctx.lineTo(bx + px * 4 - ux * 2, by + py * 4 - uy * 2); ctx.stroke();
-    }
-}
-
-function drawStationModel(ctx, obs, x, y, bearing) {
-    ctx.save();
-    // Small SPC-style text without large backgrounds, with a white micro-halo
-    // only so it remains readable on dark numerical fields.
-    ctx.font = '600 11px Arial, Helvetica, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2.1;
-    ctx.strokeStyle = 'rgba(255,255,255,.84)';
-    const write = (value, tx, ty, color, align='right') => {
-        if (value == null || !Number.isFinite(value)) return;
-        const str = String(Math.round(value));
-        ctx.textAlign = align;
-        ctx.strokeText(str, tx, ty); ctx.fillStyle = color; ctx.fillText(str, tx, ty);
+function paintStationWindBarb(ctx,g,style){
+    if(!g)return;
+    ctx.save();ctx.lineJoin="round";ctx.lineCap="round";
+    const path=()=>{
+        ctx.beginPath();
+        if(g.calm){ctx.arc(g.x,g.y,g.r,0,Math.PI*2);return;}
+        for(const [a,b] of g.lines){ctx.moveTo(...a);ctx.lineTo(...b);}
+        for(const [a,b,c] of g.flags){ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineTo(...c);ctx.closePath();}
     };
-    // Compact layout from the approved Colab preview, with space for weather.
-    write(obs.temp_f, x - 7, y - 11, '#d51c24');
-    write(obs.dewpoint_f, x - 7, y + 12, '#198d37');
-    write(obs.mslp_hpa, x + 8, y - 8, '#101010', 'left');
-    // Actual WMO symbol rendered by backend from MetPy's weather-symbol font.
-    const wxImage = obs.wx_code == null ? null : surfaceObsWeatherImages.get(String(obs.wx_code));
-    if (wxImage && wxImage.complete && wxImage.naturalWidth) {
-        ctx.drawImage(wxImage, x - 26, y - 10, 20, 20);
-    } else if (obs.wx_code === 10) {
-        // Mist (BR): use the standard two purple bars, even if the sprite fails.
-        ctx.save();
-        ctx.strokeStyle = '#a000b0'; ctx.lineWidth = 1.45;
-        ctx.beginPath();
-        ctx.moveTo(x - 26, y - 3); ctx.lineTo(x - 16, y - 3);
-        ctx.moveTo(x - 26, y + 3); ctx.lineTo(x - 16, y + 3);
-        ctx.stroke(); ctx.restore();
-    }
-    paintStationWindBarb(ctx, x, y, obs.wind_dir_deg, obs.wind_speed_kt, bearing);
-    paintStationSky(ctx, x, y, obs.sky_cover);
-    // Intentionally omit the station identifier: plot the weather data only.
+    if(style.outline>0){path();ctx.strokeStyle=style.haloColor;ctx.lineWidth=style.width+2*style.outline;ctx.stroke();}
+    path();ctx.strokeStyle=style.windColor;ctx.lineWidth=style.width;ctx.stroke();
+    ctx.fillStyle=style.windColor;
+    for(const [a,b,c] of g.flags){ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineTo(...c);ctx.closePath();ctx.fill();}
     ctx.restore();
 }
-
-function renderSurfaceObs() {
-    const dimensions = resizeStationObsCanvas();
-    stationObsCtx.clearRect(0, 0, dimensions.width, dimensions.height);
-    if (!surfaceObsToggle?.checked || !surfaceObsStationList.length ||
-        !currentRun || surfaceObsLoadedRun !== currentRun) return;
-    const zoom = map.getZoom();
-    const density = surfaceObsDensity?.value || 'standard';
-    const baseSpacing = density === 'dense' ? 37 : density === 'sparse' ? 83 : 55;
-    // Additional thinning at CONUS scale; relax spacing when zoomed in.
-    const spacing = Math.max(21, baseSpacing + Math.max(0, 5.2 - zoom) * 14);
-    const occupancy = new Map();
-    const bearing = map.getBearing();
-    const visible = [];
-    for (const obs of surfaceObsStationList) {
-        if (!Number.isFinite(obs.lon) || !Number.isFinite(obs.lat)) continue;
-        const pt = map.project([obs.lon, obs.lat]);
-        if (pt.x < 28 || pt.y < 36 || pt.x > dimensions.width - 48 || pt.y > dimensions.height - 28) continue;
-        visible.push({obs, x: pt.x, y: pt.y});
+function paintStationSky(ctx,x,y,cover,style){
+    ctx.save();const r=style.radius;
+    const fraction=({SKC:0,CLR:0,NSC:0,NCD:0,FEW:.125,SCT:.375,BKN:.75,OVC:1,VV:1})[cover];
+    ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);
+    if(style.outline>0){ctx.strokeStyle=style.haloColor;ctx.lineWidth=style.width+2*style.outline;ctx.stroke();}
+    if(fraction!=null&&fraction>0){ctx.beginPath();ctx.moveTo(x,y);ctx.arc(x,y,r,-Math.PI/2,-Math.PI/2+2*Math.PI*fraction);ctx.closePath();ctx.fillStyle=style.windColor;ctx.fill();}
+    ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.strokeStyle=style.windColor;ctx.lineWidth=style.width;ctx.stroke();
+    if(cover==="VV"){
+        const d=r*.47;ctx.beginPath();ctx.moveTo(x-d,y-d);ctx.lineTo(x+d,y+d);ctx.moveTo(x+d,y-d);ctx.lineTo(x-d,y+d);ctx.strokeStyle=style.haloColor;ctx.lineWidth=Math.max(.8,style.width*.6);ctx.stroke();
     }
-    // Deterministic priority: sites with more plotted variables get first choice.
-    visible.sort((a, b) => {
-        const score = v => ['temp_f','dewpoint_f','mslp_hpa','wind_speed_kt','sky_cover']
-            .reduce((n,k) => n + (v[k] == null ? 0 : 1), 0);
-        return score(b.obs) - score(a.obs) || a.obs.id.localeCompare(b.obs.id);
-    });
-    for (const item of visible) {
-        const cx = Math.floor(item.x / spacing), cy = Math.floor(item.y / spacing);
-        let available = true;
-        for (let dx = -1; dx <= 1 && available; dx++) {
-            for (let dy = -1; dy <= 1; dy++) {
-                const occupied = occupancy.get(`${cx + dx}:${cy + dy}`);
-                if (occupied && Math.hypot(occupied.x - item.x, occupied.y - item.y) < spacing) {
-                    available = false; break;
-                }
-            }
+    ctx.restore();
+}
+function spcoaStationLayout(ctx,obs,x,y,bearing,style){
+    const font=`600 ${style.font}px Arial, Helvetica, sans-serif`,r=style.radius;
+    const gap=r+4,dy=style.font*.83+1,labels=[],boxes=[];
+    const box=(left,top,right,bottom)=>boxes.push({left,top,right,bottom});
+    ctx.save();ctx.font=font;
+    const label=(enabled,value,tx,ty,color,align)=>{
+        if(!enabled||!Number.isFinite(value))return;
+        const text=String(Math.round(value)),w=ctx.measureText(text).width,p=style.halo/2+1;
+        labels.push({text,x:tx,y:ty,color,align});
+        box(align==='right'?tx-w-p:tx-p,ty-style.font*.65-p,align==='right'?tx+p:tx+w+p,ty+style.font*.65+p);
+    };
+    label(style.temperature,obs.temp_f,x-gap,y-dy,style.tempColor,'right');
+    label(style.dewpoint,obs.dewpoint_f,x-gap,y+dy,style.dewColor,'right');
+    // Full integer sea-level pressure, e.g. 1020 hPa, not the coded 020.
+    label(style.pressure,obs.mslp_hpa,x+gap,y-dy,style.pressureColor,'left');
+    const wxSize=Math.max(14,style.font*1.5),wxX=x-gap-wxSize,wxY=y-wxSize/2;
+    const wxImage=style.weather&&obs.wx_code!=null?surfaceObsWeatherImages.get(String(obs.wx_code)):null;
+    const mist=style.weather&&obs.wx_code===10;
+    if((wxImage&&wxImage.complete&&wxImage.naturalWidth)||mist)box(wxX-1,wxY-1,wxX+wxSize+1,wxY+wxSize+1);
+    const wind=style.wind?spcoaStationWindGeometry(x,y,obs.wind_dir_deg,obs.wind_speed_kt,bearing,style):null;
+    const pad=style.width/2+style.outline+1;
+    if(style.sky)box(x-r-pad,y-r-pad,x+r+pad,y+r+pad);
+    if(wind?.calm)box(x-wind.r-pad,y-wind.r-pad,x+wind.r+pad,y+wind.r+pad);
+    else if(wind){for(const shape of [...wind.lines,...wind.flags]){
+        const xs=shape.map(p=>p[0]),ys=shape.map(p=>p[1]);box(Math.min(...xs)-pad,Math.min(...ys)-pad,Math.max(...xs)+pad,Math.max(...ys)+pad);
+    }}
+    ctx.restore();
+    if(!boxes.length)return null;
+    const bounds={left:Math.min(...boxes.map(b=>b.left)),right:Math.max(...boxes.map(b=>b.right)),top:Math.min(...boxes.map(b=>b.top)),bottom:Math.max(...boxes.map(b=>b.bottom))};
+    return {obs,x,y,font,labels,boxes,bounds,wind,wxImage,mist,wxX,wxY,wxSize};
+}
+function drawStationModel(ctx,model,style){
+    const {obs,x,y,labels,wind,wxImage,mist,wxX,wxY,wxSize}=model;
+    ctx.save();
+    paintStationWindBarb(ctx,wind,style);
+    if(style.sky)paintStationSky(ctx,x,y,obs.sky_cover,style);
+    if(wxImage&&wxImage.complete&&wxImage.naturalWidth)ctx.drawImage(wxImage,wxX,wxY,wxSize,wxSize);
+    else if(mist){
+        ctx.strokeStyle='#a000b0';ctx.lineWidth=1.45;ctx.beginPath();
+        for(const off of [-.15,.15]){ctx.moveTo(wxX+wxSize*.25,y+wxSize*off);ctx.lineTo(wxX+wxSize*.75,y+wxSize*off);}ctx.stroke();
+    }
+    ctx.font=model.font;ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=Math.max(.1,style.halo);ctx.strokeStyle=style.haloColor;
+    for(const l of labels){ctx.textAlign=l.align;if(style.halo>0)ctx.strokeText(l.text,l.x,l.y);ctx.fillStyle=l.color;ctx.fillText(l.text,l.x,l.y);}
+    // No station names or IDs are drawn.
+    ctx.restore();
+}
+function renderSurfaceObs(){
+    const dimensions=resizeStationObsCanvas();
+    stationObsCtx.clearRect(0,0,dimensions.width,dimensions.height);
+    spcoaStationPlotBoxes=[];
+    if(!surfaceObsToggle?.checked||!surfaceObsStationList.length||!currentRun||surfaceObsLoadedRun!==currentRun)return;
+    const style=spcoaObsReadStyle(),zoom=map.getZoom(),density=surfaceObsDensity?.value||'standard';
+    const baseSpacing=density==='dense'?37:density==='sparse'?83:55;
+    const spacing=Math.max(21,baseSpacing+Math.max(0,5.2-zoom)*14);
+    const bearing=map.getBearing(),visible=[];
+    const score=v=>['temp_f','dewpoint_f','mslp_hpa','wind_speed_kt','sky_cover'].reduce((n,k)=>n+(v[k]==null?0:1),0);
+    for(const obs of surfaceObsStationList){
+        if(!Number.isFinite(obs.lon)||!Number.isFinite(obs.lat))continue;
+        const pt=map.project([obs.lon,obs.lat]);
+        if(!Number.isFinite(pt.x)||!Number.isFinite(pt.y)||pt.x<0||pt.y<0||pt.x>dimensions.width||pt.y>dimensions.height)continue;
+        visible.push({obs,x:pt.x,y:pt.y,score:score(obs)});
+    }
+    visible.sort((a,b)=>b.score-a.score||String(a.obs.id||'').localeCompare(String(b.obs.id||'')));
+    const anchors=new Map(),occupied=new Map(),cell=64;
+    const cells=(b,p=0)=>{const keys=[];for(let i=Math.floor((b.left-p)/cell);i<=Math.floor((b.right+p)/cell);i++)for(let j=Math.floor((b.top-p)/cell);j<=Math.floor((b.bottom+p)/cell);j++)keys.push(`${i}:${j}`);return keys;};
+    for(const item of visible){
+        const cx=Math.floor(item.x/spacing),cy=Math.floor(item.y/spacing);let available=true;
+        for(let dx=-1;dx<=1&&available;dx++)for(let dy=-1;dy<=1;dy++){
+            const arr=anchors.get(`${cx+dx}:${cy+dy}`)||[];
+            if(arr.some(a=>Math.hypot(a.x-item.x,a.y-item.y)<spacing)){available=false;break;}
         }
-        if (!available) continue;
-        occupancy.set(`${cx}:${cy}`, item);
-        drawStationModel(stationObsCtx, item.obs, item.x, item.y, bearing);
+        if(!available)continue;
+        const model=spcoaStationLayout(stationObsCtx,item.obs,item.x,item.y,bearing,style);if(!model)continue;
+        const b=model.bounds;if(b.left<3||b.top<3||b.right>dimensions.width-3||b.bottom>dimensions.height-3)continue;
+        if(model.boxes.some(b=>cells(b,3).some(k=>(occupied.get(k)||[]).some(o=>cityBoxesOverlap(b,o,3)))))continue;
+        const key=`${cx}:${cy}`;if(!anchors.has(key))anchors.set(key,[]);anchors.get(key).push(item);
+        for(const b of model.boxes){for(const k of cells(b)){if(!occupied.has(k))occupied.set(k,[]);occupied.get(k).push(b);}spcoaStationPlotBoxes.push(b);}
+        drawStationModel(stationObsCtx,model,style);
     }
 }
 
@@ -25532,7 +25587,9 @@ function requestSurfaceObsDraw() {
     surfaceObsDrawPending = true;
     requestAnimationFrame(() => {
         surfaceObsDrawPending = false;
+        const hadStations=spcoaStationPlotBoxes.length>0;
         renderSurfaceObs();
+        if(citiesEnabled&&(hadStations||spcoaStationPlotBoxes.length))renderCities();
     });
 }
 
@@ -25578,6 +25635,12 @@ async function refreshSurfaceObsForRun() {
 
 surfaceObsToggle?.addEventListener('change', () => { void refreshSurfaceObsForRun(); });
 surfaceObsDensity?.addEventListener('change', requestSurfaceObsDraw);
+for(const f of SPCOA_OBS_STYLE_FIELDS){
+    const el=document.getElementById(spcoaObsStyleId(f[0]));if(!el)continue;
+    const redraw=()=>{spcoaObsReadouts();spcoaObsSaveControl(el);requestSurfaceObsDraw();};
+    el.addEventListener('change',redraw);
+    if(f[2]!=="checkbox")el.addEventListener('input',redraw);
+}
 map.on('move', requestSurfaceObsDraw);
 map.on('resize', requestSurfaceObsDraw);
 
@@ -29975,6 +30038,8 @@ window.setInterval(()=>{if (!document.hidden) spcoaV120UpdateStatus();},60000);
             updateLegend();
             await renderAll();
             void refreshHodographsForRun();
+            spcoaObsReadouts();
+            void refreshSurfaceObsForRun();
             updateActiveLayersStrip();
             return true;
         } finally {
